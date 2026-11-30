@@ -219,7 +219,7 @@ async function viewMaor(fresh) {
       <select id="mmonth" style="width:auto">${months.map(m => `<option value="${m}" ${m === ym ? 'selected' : ''}>${m.slice(5)}/${m.slice(0, 4)}</option>`).join('')}</select></div>
       ${closed.length ? Object.keys(byCo).sort((a, b) => sum(byCo[b]) - sum(byCo[a])).map(c => `<details class="co" open><summary>${esc(c)} · ${byCo[c].length} תעודות · ${km(byCo[c])} ק"מ · <b>${shek(sum(byCo[c]))}</b></summary><div class="list">${byCo[c].sort((a, b) => String(a.no).localeCompare(String(b.no))).map(maorRow).join('')}</div></details>`).join('')
         : '<p class="muted">אין תעודות סגורות בחודש הזה.</p>'}
-      ${closed.length ? `<div style="display:flex;justify-content:space-between;font-weight:700;border-top:1px solid var(--line);padding-top:8px"><span>סה"כ לחיוב (${closed.length} תעודות)</span><span>${shek(sum(closed))} + מע"מ</span></div>` : ''}
+      ${closed.length ? `<div style="display:flex;justify-content:space-between;font-weight:700;border-top:1px solid var(--line);padding-top:8px"><span>סה"כ לחיוב לפני מע"מ (${closed.length} תעודות)</span><span>${shek(sum(closed))}</span></div>` : ''}
     </section>`;
   if ($('#prof')) $('#prof').onclick = () => go('#profit');
   if ($('#inst')) $('#inst').onclick = async () => { deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; render(); };
@@ -242,7 +242,7 @@ function viewMaorNote(id) {
     ${row('קיבל', U.signer)}${row('חתימה', n.signed ? '✓' : '')}${row('צילומי מטען', n.photos)}${row('תעודת מפעל', n.docs ? '✓' : '')}
     ${X.on ? row('שינוע וסבלות', [X.what, [X.start, X.end].filter(Boolean).join(' – ')].filter(Boolean).join(' · ')) : ''}
     ${row('ק"מ', n.km)}${row('₪ לק"מ', n.ppk)}${row('שעות נוספות', [n.otH && n.otH + ' ש׳', n.add && shek(+n.add)].filter(Boolean).join(' · '))}
-    ${amt ? `<div style="display:flex;justify-content:space-between;font-weight:700;padding-top:8px"><span>לחיוב</span><span>${shek(amt)} + מע"מ</span></div>` : ''}
+    ${amt ? `<div style="display:flex;justify-content:space-between;font-weight:700;padding-top:8px"><span>לחיוב לפני מע"מ</span><span>${shek(amt)}</span></div>` : ''}
     ${n.pdf ? `<a class="btn brand" href="${esc(n.pdf)}" target="_blank" rel="noopener" style="display:block;text-align:center;margin-top:12px">📄 לפתוח את ה-PDF (צילומים וחתימה)</a>` : '<p class="muted" style="margin-top:10px">ה-PDF עוד לא עלה לדרייב (עולה כשלמאור יש קליטה).</p>'}</section>
     <button class="btn ghost" id="mback">חזרה</button>`;
   $('#mback').onclick = () => go('#');
@@ -294,7 +294,7 @@ function viewHome() {
       <div style="display:flex;gap:10px;align-items:center;justify-content:space-between"><h2>התיק החודשי</h2>
       <select id="month" style="width:auto">${months.map(m => `<option value="${m}" ${m === ym ? 'selected' : ''}>${m.slice(5)}/${m.slice(0, 4)}</option>`).join('')}</select></div>
       ${closed.length ? Object.keys(byCo).map(cid => `<details class="co" open><summary>${esc(coName(cid))} · ${byCo[cid].length} תעודות${byCo[cid].some(noteAmt) ? ` · ${byCo[cid].reduce((s, n) => s + (+n.km || 0), 0)} ק"מ · <b>${shek(byCo[cid].reduce((s, n) => s + noteAmt(n), 0))}</b>` : ''}</summary><div class="list">${byCo[cid].sort((a, b) => a.no - b.no).map(noteRow).join('')}</div></details>`).join('') : '<p class="muted">עוד אין תעודות סגורות בחודש הזה.</p>'}
-      ${closed.some(noteAmt) ? `<div style="display:flex;justify-content:space-between;font-weight:700;border-top:1px solid var(--line);padding-top:8px"><span>סה"כ לחיוב בחודש</span><span>${shek(closed.reduce((s, n) => s + noteAmt(n), 0))} + מע"מ</span></div>` : ''}
+      ${closed.some(noteAmt) ? `<div style="display:flex;justify-content:space-between;font-weight:700;border-top:1px solid var(--line);padding-top:8px"><span>סה"כ לחיוב בחודש לפני מע"מ</span><span>${shek(closed.reduce((s, n) => s + noteAmt(n), 0))}</span></div>` : ''}
     </section>
     <details class="card"><summary><b>כל התעודות בטלפון (${S.notes.length})</b></summary><div class="list" style="margin-top:10px">${S.notes.length ? S.notes.slice().sort((a, b) => b.no - a.no).map(noteRow).join('') : '<p class="muted">אין אף תעודה שמורה בטלפון הזה.</p>'}</div></details>
     <button class="btn ghost" id="set">הגדרות</button>`;
@@ -386,7 +386,7 @@ async function viewNote() {
     <section class="card"><h2>שעות נוספות בפריקה ובהעמסה</h2>
       <div class="row2"><label class="f">כמה שעות<input id="otH" type="number" inputmode="decimal" dir="ltr" value="${esc(N.otH || '')}" placeholder="0" ${dis}></label>
       <label class="f">סכום ₪<input id="add" type="number" inputmode="decimal" dir="ltr" value="${esc(N.add || '')}" placeholder="0" ${dis}></label></div>
-      ${amt ? `<div class="wait" style="background:#e6f0ee;color:var(--fg);font-weight:700">לחיוב: ${shek(amt)} + מע"מ</div>` : ''}
+      ${amt ? `<div class="wait" style="background:#e6f0ee;color:var(--fg);font-weight:700">לחיוב לפני מע"מ: ${shek(amt)}</div>` : ''}
     </section>`;
   const doneCard = !closed ? '' : `
     <section class="card"><h2>התעודה נסגרה ✓</h2>
@@ -563,9 +563,9 @@ async function makePdf(n) {
     ${noteAmt(n) ? (() => { const trip = (+n.km || 0) * (+n.ppk || 0), ot = +n.add || 0;
       const r = (l, v, b) => `<tr${b ? ' style="font-weight:800;background:#f2f5f4"' : ''}><td style="${td}">${l}</td><td style="${td};width:34%;text-align:left">${v}</td></tr>`;
       return `<table style="width:100%;border-collapse:collapse;margin-bottom:14px">
-        ${trip ? r('נסיעה' + (n.km ? ` (${esc(n.km)} ק"מ)` : ''), shek(trip) + (ot ? '' : ' + מע"מ'), !ot) : ''}
-        ${ot ? r('שעות נוספות בפריקה ובהעמסה' + (n.otH ? ` (${esc(n.otH)} ש׳)` : ''), shek(ot) + (trip ? '' : ' + מע"מ'), !trip) : ''}
-        ${trip && ot ? r('סה"כ לפני מע"מ', shek(trip + ot) + ' + מע"מ', 1) : ''}</table>`; })() : ''}
+        ${trip ? r('נסיעה' + (n.km ? ` (${esc(n.km)} ק"מ)` : '') + (ot ? '' : ' · לפני מע"מ'), shek(trip), !ot) : ''}
+        ${ot ? r('שעות נוספות בפריקה ובהעמסה' + (n.otH ? ` (${esc(n.otH)} ש׳)` : '') + (trip ? '' : ' · לפני מע"מ'), shek(ot), !trip) : ''}
+        ${trip && ot ? r('סה"כ לפני מע"מ', shek(trip + ot), 1) : ''}</table>`; })() : ''}
     <div style="display:flex;gap:24px;align-items:flex-end;margin-top:10px">
       <div style="font-size:16px">התקבל ע״י: <b>${esc(n.unload.signer)}</b></div>
       ${n.unload.sig ? `<div><img src="${PH[n.unload.sig]}" style="height:90px;border-bottom:1px solid #333"><div style="font-size:12px;color:#555">חתימת המקבל</div></div>` : ''}
