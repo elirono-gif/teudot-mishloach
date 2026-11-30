@@ -106,7 +106,8 @@ const API = 'https://eliron-crm-demo.vercel.app/api/teuda?action=';
 const post = (a, body) => fetch(API + a, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(body) })
   .then(r => r.ok ? r.json() : Promise.reject(new Error('http ' + r.status)));
 const slim = n => ({ id: n.id, no: fmtNo(n.no), date: n.date, companyId: n.companyId, company: coName(n.companyId), truck: n.truck, truckOther: n.truckOther,
-  from: n.from, fromAddr: n.fromAddr, to: n.to, toAddr: n.toAddr, weight: n.weight, cargo: n.cargo, km: n.km, ppk: n.ppk, add: n.add,
+  from: n.from, fromAddr: n.fromAddr, to: n.to, toAddr: n.toAddr, weight: n.weight, cargo: n.items ? itemsTxt(n) : n.cargo, km: n.km, ppk: n.ppk, add: n.add,
+  otH: n.otH, notes: n.notes, cName: n.cName, cPhone: n.cPhone,
   status: n.status, closedAt: n.closedAt, load: n.load, unload: n.unload, extra: n.extra,
   pdf: n.pdf && n.pdf.link, photos: (n.load.photos || []).length, docs: (n.load.docs || []).length, signed: !!(n.unload && n.unload.sig) });
 let syncT = null, syncing = false;
@@ -132,6 +133,19 @@ const exOf = n => n.extra || (n.extra = { on: false, what: '', start: '', end: '
 // price per km: regular customers 15, new ones 18 (Maor, 26/11)
 const coPpk = c => (c && c.ppk != null) ? c.ppk : 15;
 const noteAmt = n => (+n.km || 0) * (+n.ppk || 0) + (+n.add || 0);
+const WEIGHT = 'עד 2.5 טון';   // the same on every note (Eliron, 30/11)
+const itemsOf = n => n.items || (n.items = n.cargo ? [{ what: n.cargo, qty: '' }] : [{ what: '', qty: '' }]);
+const itemsTxt = n => itemsOf(n).filter(i => i.what || i.qty).map(i => i.what + (i.qty ? ' × ' + i.qty : '')).join(', ');
+const coOf = n => S.companies.find(c => c.id === n.companyId) || {};
+// one Pahima only: "אבי פחימה בע"מ" (Maor opened a second one by mistake, 30/11)
+function fixCompanies() {
+  const PAH = 'אבי פחימה בע"מ', all = S.companies.filter(c => /פחימה/.test(c.name));
+  if (!all.length || (all.length === 1 && all[0].name === PAH)) return false;
+  const keep = all.find(c => c.name === PAH) || all.find(c => c.name === 'פחימה אבי בע"מ') || all[0];
+  all.forEach(c => { if (c === keep) return; S.notes.forEach(n => { if (n.companyId === c.id) n.companyId = keep.id; }); if (!keep.addr && c.addr) keep.addr = c.addr; });
+  keep.name = PAH; S.companies = S.companies.filter(c => c === keep || !all.includes(c));
+  return true;
+}
 const shek = n => '₪' + Math.round(n).toLocaleString('he-IL');
 const VAT = 0.18;
 const TRUCKS = ['פלטה עם רמפה', 'ארגז סגור', 'מנוף', 'משאית 15 טון ומעלה', 'טריילר', 'אחר'];
@@ -222,11 +236,12 @@ function viewMaorNote(id) {
   const row = (k, v) => v ? `<div style="display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--line)"><span class="muted">${k}</span><span>${esc(String(v))}</span></div>` : '';
   $('#app').innerHTML = `<section class="card"><h2>${esc(n.company || '')} <span class="pill ${esc(n.status)}">${ST[n.status] || ''}</span></h2>
     ${row('תאריך', heDate(n.date))}${row('סוג משאית', n.truck === 'אחר' ? n.truckOther : n.truck)}
-    ${row('מאיפה', place(n, 'from'))}${row('לאן', place(n, 'to'))}${row('משקל', n.weight)}${row('מה מעמיסים', n.cargo)}
+    ${row('מאיפה', place(n, 'from'))}${row('לאן', place(n, 'to'))}${row('משקל', n.weight)}${row('מטען', n.cargo)}
+    ${row('איש קשר', [n.cName, n.cPhone].filter(Boolean).join(' · '))}${row('הערות', n.notes)}
     ${row('העמסה', [L.arrive, L.end].filter(Boolean).join(' – '))}${row('פריקה', [U.arrive, U.end].filter(Boolean).join(' – '))}
     ${row('קיבל', U.signer)}${row('חתימה', n.signed ? '✓' : '')}${row('צילומי מטען', n.photos)}${row('תעודת מפעל', n.docs ? '✓' : '')}
     ${X.on ? row('שינוע וסבלות', [X.what, [X.start, X.end].filter(Boolean).join(' – ')].filter(Boolean).join(' · ')) : ''}
-    ${row('ק"מ', n.km)}${row('₪ לק"מ', n.ppk)}${row('תוספת', n.add)}
+    ${row('ק"מ', n.km)}${row('₪ לק"מ', n.ppk)}${row('שעות נוספות', [n.otH && n.otH + ' ש׳', n.add && shek(+n.add)].filter(Boolean).join(' · '))}
     ${amt ? `<div style="display:flex;justify-content:space-between;font-weight:700;padding-top:8px"><span>לחיוב</span><span>${shek(amt)} + מע"מ</span></div>` : ''}
     ${n.pdf ? `<a class="btn brand" href="${esc(n.pdf)}" target="_blank" rel="noopener" style="display:block;text-align:center;margin-top:12px">📄 לפתוח את ה-PDF (צילומים וחתימה)</a>` : '<p class="muted" style="margin-top:10px">ה-PDF עוד לא עלה לדרייב (עולה כשלמאור יש קליטה).</p>'}</section>
     <button class="btn ghost" id="mback">חזרה</button>`;
@@ -284,7 +299,7 @@ function viewHome() {
     <details class="card"><summary><b>כל התעודות בטלפון (${S.notes.length})</b></summary><div class="list" style="margin-top:10px">${S.notes.length ? S.notes.slice().sort((a, b) => b.no - a.no).map(noteRow).join('') : '<p class="muted">אין אף תעודה שמורה בטלפון הזה.</p>'}</div></details>
     <button class="btn ghost" id="set">הגדרות</button>`;
   if ($('#new')) $('#new').onclick = async () => {
-    const n = { id: newId(), no: S.next, date: today(), companyId: '', from: '', fromAddr: '', to: '', toAddr: '', weight: '', cargo: '',
+    const n = { id: newId(), no: S.next, date: today(), companyId: '', from: '', fromAddr: '', to: '', toAddr: '', weight: WEIGHT, cargo: '', items: [{ what: '', qty: '' }], notes: '',
       load: { arrive: '', end: '', photos: [], docs: [] }, unload: { arrive: '', end: '', signer: '', sig: '' }, status: 'loading', sent: {} };
     S.next++; S.notes.push(n); await save(); go('#note=' + n.id);
   };
@@ -306,7 +321,7 @@ async function viewNote() {
   const coOpts = S.companies.slice().sort((a, b) => a.name.localeCompare(b.name, 'he')).map(c => `<option value="${c.id}" ${c.id === N.companyId ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
   const lw = waitOver(N.load), uw = waitOver(N.unload);
   const photos = N.load.photos.filter(id => PH[id] || !N.freed).map((id, i) => `<div class="ph"><img src="${PH[id]}" alt="מטען">${closed ? '' : `<button class="x" data-delp="${i}" aria-label="מחק">×</button>`}</div>`).join('')
-    + (closed ? '' : `<label class="camera">📷<br>צילום מטען<input type="file" accept="image/*" capture="environment" id="cam" hidden></label>`);
+    + (closed || N.load.photos.length ? '' : `<label class="camera">📷<br>צילום מטען<input type="file" accept="image/*" capture="environment" id="cam" hidden></label>`);
   const docs = docsOf(N).filter(id => PH[id] || !N.freed).map((id, i) => `<div class="ph"><img src="${PH[id]}" alt="תעודת המפעל">${closed ? '' : `<button class="x" data-deld="${i}" aria-label="מחק">×</button>`}</div>`).join('')
     + (closed ? '' : `<label class="camera">📄<br>צילום תעודה<input type="file" accept="image/*" capture="environment" id="cam2" hidden></label>`);
   const fromNav = N.fromAddr || N.from, toNav = N.toAddr || N.to;
@@ -314,23 +329,30 @@ async function viewNote() {
     <section class="card"><h2>1 · העמסה</h2>
       <label class="f">חברה<select id="companyId" ${dis}><option value="">בחר חברה…</option>${coOpts}<option value="__new">+ חברה חדשה</option></select></label>
       <div id="newco" hidden class="card" style="background:#f6f9f8"><label class="f">שם החברה<input id="newcoName"></label><button class="btn brand" id="newcoSave" type="button">הוסף חברה</button></div>
+      ${N.companyId ? `<label class="f">כתובת החברה (נשמרת לחברה)<input id="coAddr" value="${esc(coOf(N).addr || '')}" placeholder="אפשר להשאיר ריק" ${dis}></label>` : ''}
       <label class="f">סוג משאית<select id="truck" ${dis}><option value="">בחר…</option>${TRUCKS.map(t => `<option ${t === N.truck ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       ${N.truck === 'אחר' ? `<label class="f">איזו משאית<input id="truckOther" value="${esc(N.truckOther || '')}" ${dis}></label>` : ''}
       <label class="f">תאריך<input type="date" id="date" value="${esc(N.date)}" ${dis}></label>
-      <div class="f" style="font-weight:700">מאיפה</div>
-      <label class="f">שם המקום<input id="from" value="${esc(N.from)}" placeholder="מפעל / מחסן / שם פרויקט" ${dis}></label>
-      <label class="f">כתובת או עיר (אם יש)<input id="fromAddr" value="${esc(N.fromAddr || '')}" placeholder="אפשר להשאיר ריק" ${dis}></label>
-      ${fromNav && !closed ? `<a class="waze" href="${waze(fromNav)}" target="_blank" rel="noopener">🧭 ניווט ב-Waze להעמסה</a>` : ''}
-      <div class="f" style="font-weight:700">לאן</div>
-      <label class="f">שם המקום<input id="to" value="${esc(N.to)}" placeholder="אתר בנייה / פרויקט / מחסן" ${dis}></label>
-      <label class="f">כתובת או עיר (אם יש)<input id="toAddr" value="${esc(N.toAddr || '')}" placeholder="אפשר להשאיר ריק" ${dis}></label>
-      <div class="row2"><label class="f">משקל<input id="weight" value="${esc(N.weight)}" placeholder="למשל 3 טון" ${dis}></label>
-      <label class="f">מה מעמיסים<input id="cargo" value="${esc(N.cargo)}" placeholder="משטחים, מזגנים…" ${dis}></label></div>
+      <div class="f" style="font-weight:700">איסוף</div>
+      <label class="f">כתובת האיסוף<input id="fromAddr" value="${esc(N.fromAddr || '')}" placeholder="רחוב ועיר" ${dis}></label>
+      <label class="f">שם המקום / פרויקט<input id="from" value="${esc(N.from)}" placeholder="מפעל / מחסן / שם פרויקט" ${dis}></label>
+      ${fromNav && !closed ? `<a class="waze" href="${waze(fromNav)}" target="_blank" rel="noopener">🧭 ניווט ב-Waze לאיסוף</a>` : ''}
+      <div class="f" style="font-weight:700">לאן נוסעים</div>
+      <label class="f">כתובת<input id="toAddr" value="${esc(N.toAddr || '')}" placeholder="רחוב ועיר" ${dis}></label>
+      <label class="f">שם המקום / פרויקט<input id="to" value="${esc(N.to)}" placeholder="אתר בנייה / פרויקט / מחסן" ${dis}></label>
+      ${toNav && !closed ? `<a class="waze" href="${waze(toNav)}" target="_blank" rel="noopener">🧭 ניווט ב-Waze ליעד</a>` : ''}
+      <label class="f">הערות<textarea id="notes" rows="2" placeholder="הערות שונות" ${dis}>${esc(N.notes || '')}</textarea></label>
+      <div class="card" style="background:#f6f9f8;gap:8px"><b>פרטי המטען</b>
+        ${itemsOf(N).map((it, i) => `<div style="display:grid;grid-template-columns:1fr 80px auto;gap:8px;align-items:end"><label class="f">מה<input data-iw="${i}" value="${esc(it.what)}" placeholder="משטחים, מזגנים…" ${dis}></label><label class="f">כמות<input data-iq="${i}" value="${esc(it.qty)}" inputmode="numeric" ${dis}></label>${closed || itemsOf(N).length < 2 ? '<span></span>' : `<button class="btn ghost" data-idel="${i}" type="button" style="padding:10px">×</button>`}</div>`).join('')}
+        ${closed ? '' : '<button class="btn ghost" id="iadd" type="button">+ עוד שורה</button>'}
+        <div class="muted">משקל: ${WEIGHT}</div></div>
+      <div class="row2"><label class="f">איש קשר<input id="cName" value="${esc(N.cName || '')}" placeholder="שם" ${dis}></label>
+      <label class="f">נייד<input id="cPhone" type="tel" dir="ltr" value="${esc(N.cPhone || '')}" placeholder="05…" ${dis}></label></div>
       ${timeField('la', 'שעת הגעה להעמסה', N.load.arrive, dis)}
-      <div><div class="f" style="margin-bottom:6px">צילום המטען לפני העמסה</div><div class="photos">${photos}</div></div>
-      <div><div class="f" style="margin-bottom:6px">צילום תעודת המשלוח של המפעל (אם נתנו)</div><div class="photos">${docs}</div></div>
-      ${timeField('le', 'שעת סיום העמסה', N.load.end, dis)}
-      ${lw ? `<div class="wait">המתנה בהעמסה מעל חצי שעה: ${fmtMin(lw)}</div>` : ''}
+      <div><div class="f" style="margin-bottom:6px">צילום המטען לפני יציאה (עמוס) · תמונה אחת</div><div class="photos">${photos}</div></div>
+      <div><div class="f" style="margin-bottom:6px">צילום תעודת המשלוח של המפעל (זו גם שעת היציאה)</div><div class="photos">${docs}</div></div>
+      ${timeField('le', 'שעת יציאה', N.load.end, dis)}
+      <div class="wait">${lw ? 'המתנה בהעמסה מעל חצי שעה: ' + fmtMin(lw) : 'המתנה בהעמסה: אין'}</div>
       ${N.status === 'loading' ? `<button class="btn big" id="depart">סיימתי להעמיס · יוצא לדרך</button>` : ''}
     </section>`;
   const X = exOf(N), xm = mins(X.start, X.end);
@@ -347,7 +369,7 @@ async function viewNote() {
       ${toNav && !closed ? `<a class="waze" href="${waze(toNav)}" target="_blank" rel="noopener">🧭 ניווט ב-Waze לפריקה</a>` : ''}
       ${timeField('ua', 'שעת הגעה לפריקה', N.unload.arrive, dis)}
       ${timeField('ue', 'שעת סיום פריקה', N.unload.end, dis)}
-      ${uw ? `<div class="wait">המתנה בפריקה מעל חצי שעה: ${fmtMin(uw)}</div>` : ''}
+      <div class="wait">${uw ? 'המתנה בפריקה מעל חצי שעה: ' + fmtMin(uw) : 'המתנה בפריקה: אין'}</div>
       <label class="f">שם מי שמקבל<input id="signer" value="${esc(N.unload.signer)}" ${dis}></label>
       <div class="f">חתימת הלקוח</div>
       ${N.unload.sig && N.freed && !PH[N.unload.sig] ? '<p>✓ הלקוח חתם (החתימה בתוך ה-PDF)</p>' : N.unload.sig ? `<img src="${PH[N.unload.sig]}" alt="חתימה" style="max-height:150px;background:#fff;border:1px solid var(--line);border-radius:12px">${closed ? '' : '<button class="btn ghost" id="resign" type="button">לחתום מחדש</button>'}`
@@ -356,11 +378,15 @@ async function viewNote() {
     </section>`;
   const amt = noteAmt(N);
   const payCard = `
-    <section class="card"><h2>חיוב</h2>
+    <section class="card"><h2>תמחור נסיעה</h2>
       <div class="row2"><label class="f">ק"מ<input id="km" type="number" inputmode="decimal" dir="ltr" value="${esc(N.km || '')}" ${dis}></label>
       <label class="f">₪ לק"מ<input id="ppk" type="number" inputmode="decimal" dir="ltr" value="${esc(N.ppk == null ? '' : N.ppk)}" ${dis}></label></div>
-      <label class="f">תוספת ₪ (שינוע / סבלות / המתנה)<input id="add" type="number" inputmode="decimal" dir="ltr" value="${esc(N.add || '')}" placeholder="0" ${dis}></label>
-      ${amt ? `<div class="wait" style="background:#e6f0ee;color:var(--fg);font-weight:700">לחיוב: ${shek(amt)} + מע"מ</div>` : '<p class="muted">המחיר לק"מ מגיע מהחברה. אפשר לשנות לתעודה הזאת.</p>'}
+      ${(+N.km || 0) * (+N.ppk || 0) ? `<div class="muted">נסיעה: ${shek((+N.km || 0) * (+N.ppk || 0))}</div>` : '<p class="muted">המחיר לק"מ מגיע מהחברה. אפשר לשנות לתעודה הזאת.</p>'}
+    </section>
+    <section class="card"><h2>שעות נוספות בפריקה ובהעמסה</h2>
+      <div class="row2"><label class="f">כמה שעות<input id="otH" type="number" inputmode="decimal" dir="ltr" value="${esc(N.otH || '')}" placeholder="0" ${dis}></label>
+      <label class="f">סכום ₪<input id="add" type="number" inputmode="decimal" dir="ltr" value="${esc(N.add || '')}" placeholder="0" ${dis}></label></div>
+      ${amt ? `<div class="wait" style="background:#e6f0ee;color:var(--fg);font-weight:700">לחיוב: ${shek(amt)} + מע"מ</div>` : ''}
     </section>`;
   const doneCard = !closed ? '' : `
     <section class="card"><h2>התעודה נסגרה ✓</h2>
@@ -379,7 +405,11 @@ async function viewNote() {
 async function readFields() {
   if (!N || N.status === 'closed') return;
   const v = id => { const el = document.getElementById(id); return el ? el.value : undefined; };
-  ['km', 'ppk', 'add'].forEach(k => { if (v(k) !== undefined) N[k] = v(k).trim(); });
+  ['km', 'ppk', 'add', 'otH', 'notes', 'cName', 'cPhone'].forEach(k => { if (v(k) !== undefined) N[k] = v(k).trim(); });
+  document.querySelectorAll('[data-iw]').forEach(el => { const it = itemsOf(N)[+el.dataset.iw]; if (it) it.what = el.value.trim(); });
+  document.querySelectorAll('[data-iq]').forEach(el => { const it = itemsOf(N)[+el.dataset.iq]; if (it) it.qty = el.value.trim(); });
+  N.cargo = itemsTxt(N); N.weight = WEIGHT;
+  if (v('coAddr') !== undefined && N.companyId && v('companyId') === N.companyId) coOf(N).addr = v('coAddr').trim();
   const prevCo = N.companyId;
   if (v('companyId') !== undefined && v('companyId') !== '__new') N.companyId = v('companyId');
   if (N.companyId && (N.companyId !== prevCo || N.ppk == null || N.ppk === '')) N.ppk = String(coPpk(S.companies.find(c => c.id === N.companyId)));
@@ -402,10 +432,12 @@ function showErr(t) { $('#err').innerHTML = t ? `<div class="err">${esc(t)}</div
 let sigPad = null;
 function bindNote() {
   $('#home').onclick = async () => { await readFields(); go('#'); };
-  document.querySelectorAll('input,select').forEach(el => el.addEventListener('change', async () => {
+  document.querySelectorAll('input,select,textarea').forEach(el => el.addEventListener('change', async () => {
     if (el.id === 'companyId' || el.id === 'cam' || el.id === 'cam2' || el.id === 'newcoName') return;
     await readFields(); if (['truck', 'la', 'le', 'ua', 'ue', 'sa', 'se', 'son', 'km', 'ppk', 'add', 'from', 'fromAddr', 'to', 'toAddr'].includes(el.id)) viewNote();
   }));
+  if ($('#iadd')) $('#iadd').onclick = async () => { await readFields(); itemsOf(N).push({ what: '', qty: '' }); await save(); await viewNote(); const l = document.querySelectorAll('[data-iw]'); l[l.length - 1].focus(); };
+  document.querySelectorAll('[data-idel]').forEach(b => b.onclick = async () => { await readFields(); itemsOf(N).splice(+b.dataset.idel, 1); N.cargo = itemsTxt(N); await save(); viewNote(); });
   document.querySelectorAll('[data-now]').forEach(b => b.onclick = async () => { document.getElementById(b.dataset.now).value = nowHM(); await readFields(); viewNote(); });
   const co = $('#companyId');
   co.onchange = async () => { if (co.value === '__new') { $('#newco').hidden = false; $('#newcoName').focus(); } else { $('#newco').hidden = true; await readFields(); viewNote(); } };
@@ -425,7 +457,7 @@ function bindNote() {
   if (cam2) cam2.onchange = async () => {
     const f = cam2.files[0]; if (!f) return;
     await readFields();
-    try { docsOf(N).push(await addPhoto(await shrink(f, 2000, 0.8))); await save(); viewNote(); }
+    try { docsOf(N).push(await addPhoto(await shrink(f, 2000, 0.8))); if (!N.load.end) N.load.end = nowHM(); await save(); viewNote(); }
     catch (e) { showErr('לא הצלחתי לשמור את התמונה. ייתכן שהזיכרון בטלפון מלא.'); }
   };
   document.querySelectorAll('[data-deld]').forEach(b => b.onclick = async () => { const [id] = docsOf(N).splice(+b.dataset.deld, 1); idb.del('ph:' + id); await save(); viewNote(); });
@@ -438,7 +470,7 @@ function bindNote() {
     if (!N.truck) return showErr('בחר סוג משאית.');
     if (!place(N, 'from') || !place(N, 'to')) return showErr('מלא מאיפה ולאן (שם המקום או כתובת).');
     if (!N.load.arrive) return showErr('מלא שעת הגעה להעמסה.');
-    if (!N.load.photos.length) return showErr('צלם את המטען לפני שיוצאים.');
+    if (!N.load.photos.length) return showErr('צלם את המטען (תמונה אחת) לפני שיוצאים.');
     if (!N.load.end) N.load.end = nowHM();
     N.status = 'onway'; await save(); toast('נשמר · נסיעה טובה');
     await viewNote(); window.scrollTo(0, document.body.scrollHeight);
@@ -504,34 +536,47 @@ async function makePdf(n) {
       <div><div style="font-size:28px;font-weight:800;color:#1f4e46">${esc(B.name)}</div><div style="font-size:14px;color:#444">${B.id ? 'ע.מ ' + esc(B.id) : ''}${B.truck ? ' · משאית ' + esc(B.truck) : ''}</div></div>
       <div style="text-align:left"><div style="font-size:22px;font-weight:800">תעודת משלוח</div><div style="font-size:20px">מס׳ ${fmtNo(n.no)}</div><div style="font-size:14px">${heDate(n.date)}</div></div>
     </div>
-    <div style="font-size:18px;margin:16px 0 10px"><b>לכבוד:</b> ${esc(coName(n.companyId))}</div>
+    <div style="font-size:18px;margin:16px 0 4px"><b>לכבוד:</b> ${esc(coName(n.companyId))}</div>
+    ${coOf(n).addr ? `<div style="font-size:15px;color:#333;margin-bottom:10px">${esc(coOf(n).addr)}</div>` : '<div style="height:6px"></div>'}
     <table style="width:100%;border-collapse:collapse;margin-bottom:14px">
       ${truckOf(n) ? `<tr><td style="${td};width:28%;background:#f2f5f4">סוג משאית</td><td style="${td}">${esc(truckOf(n))}</td></tr>` : ''}
-      <tr><td style="${td};width:28%;background:#f2f5f4">מאיפה</td><td style="${td}">${esc(place(n, 'from'))}</td></tr>
-      <tr><td style="${td};background:#f2f5f4">לאן</td><td style="${td}">${esc(place(n, 'to'))}</td></tr>
-      ${n.cargo ? `<tr><td style="${td};background:#f2f5f4">מטען</td><td style="${td}">${esc(n.cargo)}</td></tr>` : ''}
-      ${n.weight ? `<tr><td style="${td};background:#f2f5f4">משקל</td><td style="${td}">${esc(n.weight)}</td></tr>` : ''}
+      ${n.fromAddr ? `<tr><td style="${td};width:28%;background:#f2f5f4">כתובת האיסוף</td><td style="${td}">${esc(n.fromAddr)}</td></tr>` : ''}
+      ${n.from ? `<tr><td style="${td};width:28%;background:#f2f5f4">מקום האיסוף / פרויקט</td><td style="${td}">${esc(n.from)}</td></tr>` : ''}
+      ${n.toAddr || n.to ? `<tr><td style="${td};width:28%;background:#f2f5f4">כתובת היעד</td><td style="${td}">${esc(n.toAddr || n.to)} &nbsp;<span id="wz" style="color:#1a5fb4;text-decoration:underline;white-space:nowrap">ניווט ב-Waze</span></td></tr>` : ''}
+      ${n.toAddr && n.to ? `<tr><td style="${td};width:28%;background:#f2f5f4">מקום היעד / פרויקט</td><td style="${td}">${esc(n.to)}</td></tr>` : ''}
+      ${n.cName || n.cPhone ? `<tr><td style="${td};width:28%;background:#f2f5f4">איש קשר</td><td style="${td}">${esc(n.cName || '')} <span dir="ltr">${esc(n.cPhone || '')}</span></td></tr>` : ''}
+      ${n.notes ? `<tr><td style="${td};width:28%;background:#f2f5f4">הערות</td><td style="${td};white-space:pre-wrap">${esc(n.notes)}</td></tr>` : ''}
     </table>
+    <table style="width:100%;border-collapse:collapse;margin-bottom:14px">
+      <tr style="background:#f2f5f4"><td style="${td}">פרטי המטען</td><td style="${td};width:22%;text-align:center">כמות</td></tr>
+      ${itemsOf(n).filter(i => i.what || i.qty).map(i => `<tr><td style="${td}">${esc(i.what)}</td><td style="${td};text-align:center">${esc(i.qty)}</td></tr>`).join('') || `<tr><td style="${td}">—</td><td style="${td}"></td></tr>`}
+      <tr><td style="${td}">משקל: ${WEIGHT}</td><td style="${td}"></td></tr>
+    </table>
+    ${n.load.photos.length ? `<div style="font-size:14px;color:#444;margin-bottom:6px">המטען לפני יציאה:</div><div style="margin-bottom:14px"><img src="${PH[n.load.photos[0]]}" style="width:300px;height:225px;object-fit:cover;border:1px solid #ccc"></div>` : ''}
+    ${docsOf(n).length ? `<div style="font-size:14px;color:#444;margin-bottom:10px">תעודת המשלוח של המפעל מצורפת (${docsOf(n).length === 1 ? 'בעמוד הבא' : docsOf(n).length + ' עמודים בהמשך'}). שעת יציאה: <b>${esc(n.load.end)}</b></div>` : ''}
     <table style="width:100%;border-collapse:collapse;margin-bottom:14px;text-align:center">
-      <tr style="background:#f2f5f4"><td style="${td}"></td><td style="${td}">הגעה</td><td style="${td}">סיום</td><td style="${td}">המתנה מעל 30 דק׳</td></tr>
-      <tr><td style="${td}">העמסה</td><td style="${td}">${n.load.arrive}</td><td style="${td}">${n.load.end}</td><td style="${td}">${lw ? fmtMin(lw) : '—'}</td></tr>
-      <tr><td style="${td}">פריקה</td><td style="${td}">${n.unload.arrive}</td><td style="${td}">${n.unload.end}</td><td style="${td}">${uw ? fmtMin(uw) : '—'}</td></tr>
+      <tr style="background:#f2f5f4"><td style="${td}"></td><td style="${td}">הגעה</td><td style="${td}">יציאה / סיום</td><td style="${td}">המתנה מעל 30 דק׳</td></tr>
+      <tr><td style="${td}">העמסה</td><td style="${td}">${n.load.arrive}</td><td style="${td}">${n.load.end}</td><td style="${td}">${lw ? fmtMin(lw) : 'אין'}</td></tr>
+      <tr><td style="${td}">פריקה</td><td style="${td}">${n.unload.arrive}</td><td style="${td}">${n.unload.end}</td><td style="${td}">${uw ? fmtMin(uw) : 'אין'}</td></tr>
     </table>
-    ${noteAmt(n) ? (() => { const tot = (+n.km || 0) * (+n.ppk || 0) + (+n.add || 0);
-      return `<table style="width:100%;border-collapse:collapse;margin-bottom:14px"><tr style="font-weight:800;background:#f2f5f4"><td style="${td}">סה"כ לתשלום (לפני מע"מ)</td><td style="${td};width:40%;text-align:left">${shek(tot)} + מע"מ</td></tr></table>`; })() : ''}
     ${exOf(n).on ? `<table style="width:100%;border-collapse:collapse;margin-bottom:14px"><tr><td style="${td};width:28%;background:#f2f5f4">שינוע וסבלות</td><td style="${td}">${esc(exOf(n).what) || '—'}</td></tr><tr><td style="${td};background:#f2f5f4">זמן במקום</td><td style="${td}"><span dir="ltr">${exOf(n).start} – ${exOf(n).end}</span>${mins(exOf(n).start, exOf(n).end) != null ? ' · <b>' + fmtMin(mins(exOf(n).start, exOf(n).end)) + '</b>' : ''}</td></tr></table>` : ''}
-    ${(lw + uw) ? `<div style="font-size:16px;font-weight:700;margin-bottom:14px">סה״כ המתנה לחיוב: ${fmtMin(lw + uw)}</div>` : ''}
-    ${docsOf(n).length ? `<div style="font-size:14px;color:#444;margin-bottom:10px">מצורפת תעודת המשלוח של המפעל (${docsOf(n).length === 1 ? 'בעמוד הבא' : docsOf(n).length + ' עמודים בהמשך'}).</div>` : ''}
-    ${n.load.photos.length ? `<div style="font-size:14px;color:#444;margin-bottom:6px">המטען לפני העמסה:</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">${n.load.photos.slice(0, 3).map(id => `<img src="${PH[id]}" style="width:220px;height:165px;object-fit:cover;border:1px solid #ccc">`).join('')}</div>` : ''}
+    ${noteAmt(n) ? (() => { const trip = (+n.km || 0) * (+n.ppk || 0), ot = +n.add || 0;
+      const r = (l, v, b) => `<tr${b ? ' style="font-weight:800;background:#f2f5f4"' : ''}><td style="${td}">${l}</td><td style="${td};width:34%;text-align:left">${v}</td></tr>`;
+      return `<table style="width:100%;border-collapse:collapse;margin-bottom:14px">
+        ${trip ? r('נסיעה' + (n.km ? ` (${esc(n.km)} ק"מ)` : ''), shek(trip) + (ot ? '' : ' + מע"מ'), !ot) : ''}
+        ${ot ? r('שעות נוספות בפריקה ובהעמסה' + (n.otH ? ` (${esc(n.otH)} ש׳)` : ''), shek(ot) + (trip ? '' : ' + מע"מ'), !trip) : ''}
+        ${trip && ot ? r('סה"כ לפני מע"מ', shek(trip + ot) + ' + מע"מ', 1) : ''}</table>`; })() : ''}
     <div style="display:flex;gap:24px;align-items:flex-end;margin-top:10px">
       <div style="font-size:16px">התקבל ע״י: <b>${esc(n.unload.signer)}</b></div>
       ${n.unload.sig ? `<div><img src="${PH[n.unload.sig]}" style="height:90px;border-bottom:1px solid #333"><div style="font-size:12px;color:#555">חתימת המקבל</div></div>` : ''}
     </div>`;
   await Promise.all([...sheet.querySelectorAll('img')].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })));
   const canvas = await html2canvas(sheet, { scale: 2, backgroundColor: '#fff' });
+  const wz = $('#wz'), sb = sheet.getBoundingClientRect(), wb = wz && wz.getBoundingClientRect(), mm = 210 / sb.width;
   sheet.innerHTML = '';
   const pdf = new jspdf.jsPDF({ unit: 'mm', format: 'a4' });
   pdf.addImage(canvas.toDataURL('image/jpeg', 0.85), 'JPEG', 0, 0, 210, Math.min(297, canvas.height * 210 / canvas.width));
+  if (wb) pdf.link((wb.left - sb.left) * mm, (wb.top - sb.top) * mm, wb.width * mm, wb.height * mm, { url: waze(n.toAddr || n.to) });   // the Waze words are clickable in the PDF
   for (const id of docsOf(n)) {   // factory note: one page each, as photographed
     const src = await photo(id); if (!src) continue;
     const im = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = bad; i.src = src; });
@@ -723,9 +768,11 @@ function installBox() {
     if (setup.p) S.profit = Object.assign({ fv: (S.profit && S.profit.fv) || {} }, setup.p);
     if (setup.k && /^[0-9a-f]{20,64}$/.test(setup.k)) S.sync = Object.assign(S.sync || {}, { k: setup.k });
     if (setup.v && /^[0-9a-f]{20,64}$/.test(setup.v)) { S.view = { k: setup.v }; S.next = S.next || 1; }
+    fixCompanies();
     await save();
     if (!/WhatsApp|FBAN|FBAV|FB_IAB|Instagram|Line\/|; wv\)/i.test(navigator.userAgent)) history.replaceState(null, '', location.pathname);   // keep the setup in the address when inside WhatsApp, so 'open in Chrome' carries it
   }
+  if (S && S.companies && fixCompanies()) await save();
   render();
   syncSoon(); setTimeout(uploadPending, 4000);
 })();
