@@ -329,7 +329,8 @@ async function viewNote() {
     <section class="card"><h2>1 · העמסה</h2>
       <label class="f">חברה<select id="companyId" ${dis}><option value="">בחר חברה…</option>${coOpts}<option value="__new">+ חברה חדשה</option></select></label>
       <div id="newco" hidden class="card" style="background:#f6f9f8"><label class="f">שם החברה<input id="newcoName"></label><button class="btn brand" id="newcoSave" type="button">הוסף חברה</button></div>
-      ${N.companyId ? `<label class="f">כתובת החברה (נשמרת לחברה)<input id="coAddr" value="${esc(coOf(N).addr || '')}" placeholder="אפשר להשאיר ריק" ${dis}></label>` : ''}
+      ${N.companyId ? `<label class="f">כתובת החברה (נשמרת לחברה)<input id="coAddr" value="${esc(coOf(N).addr || '')}" placeholder="אפשר להשאיר ריק" ${dis}></label>
+      <label class="f">מייל החברה (נשמר לחברה, לשליחת תעודות וחשבוניות)<input id="coMail" type="email" dir="ltr" value="${esc(coOf(N).email || '')}" placeholder="name@company.co.il" ${dis}></label>` : ''}
       <label class="f">סוג משאית<select id="truck" ${dis}><option value="">בחר…</option>${TRUCKS.map(t => `<option ${t === N.truck ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       ${N.truck === 'אחר' ? `<label class="f">איזו משאית<input id="truckOther" value="${esc(N.truckOther || '')}" ${dis}></label>` : ''}
       <label class="f">תאריך<input type="date" id="date" value="${esc(N.date)}" ${dis}></label>
@@ -391,10 +392,12 @@ async function viewNote() {
   const doneCard = !closed ? '' : `
     <section class="card"><h2>התעודה נסגרה ✓</h2>
       <p class="muted">${(lw + uw) ? 'המתנה לחיוב: ' + fmtMin(lw + uw) : 'בלי המתנה לחיוב'}</p>
-      <p class="muted">שולחים פעמיים: פעם לחברה, ופעם לקבוצה "מאור מסמכים".${S.sync && S.sync.k ? ' נשלח קישור לתעודה בדרייב.' : ''}</p>
       ${N.freed ? '<p class="muted">📁 התעודה שמורה בדרייב. התמונות נמחקו מהטלפון כדי לפנות מקום.</p>' : ''}
-      <button class="btn big ${N.sent.co ? 'done' : ''}" id="shareCo">${N.sent.co ? '✓ נשלח לחברה · לשלוח שוב' : '1 · לשלוח לחברה'}</button>
-      <button class="btn big ${N.sent.grp ? 'done' : ''}" id="shareGrp">${N.sent.grp ? '✓ נשלח לקבוצה · לשלוח שוב' : '2 · לשלוח לקבוצה מאור מסמכים'}</button>
+      <label class="f">נייד איש הקשר<input id="sPhone" type="tel" dir="ltr" value="${esc(N.cPhone || '')}" placeholder="05…"></label>
+      <button class="btn big ${N.sent.wa ? 'done' : ''}" id="shareWa">${N.sent.wa ? '✓ נשלח בוואטסאפ · לשלוח שוב' : '🟢 לשלוח בוואטסאפ לאיש הקשר'}</button>
+      <label class="f">מייל החברה (נשמר לחברה, פעם אחת)<input id="sMail" type="email" dir="ltr" value="${esc(coOf(N).email || '')}" placeholder="name@company.co.il"></label>
+      <button class="btn big ${N.sent.mail ? 'done' : ''}" id="shareMail">${N.sent.mail ? '✓ נשלח במייל · לשלוח שוב' : '✉️ לשלוח במייל לחברה'}</button>
+      <button class="btn ghost" id="shareGrp">${N.sent.grp ? '✓ ' : ''}עותק לקבוצה "מאור מסמכים"</button>
       <button class="btn ghost" id="view">לראות את ה-PDF</button>
     </section>`;
   const delBtn = N.status === 'loading' ? `<button class="btn ghost" id="del" style="color:var(--bad)">לבטל את התעודה</button>` : '';
@@ -410,6 +413,7 @@ async function readFields() {
   document.querySelectorAll('[data-iq]').forEach(el => { const it = itemsOf(N)[+el.dataset.iq]; if (it) it.qty = el.value.trim(); });
   N.cargo = itemsTxt(N); N.weight = WEIGHT;
   if (v('coAddr') !== undefined && N.companyId && v('companyId') === N.companyId) coOf(N).addr = v('coAddr').trim();
+  if (v('coMail') !== undefined && N.companyId && v('companyId') === N.companyId) coOf(N).email = v('coMail').trim();
   const prevCo = N.companyId;
   if (v('companyId') !== undefined && v('companyId') !== '__new') N.companyId = v('companyId');
   if (N.companyId && (N.companyId !== prevCo || N.ppk == null || N.ppk === '')) N.ppk = String(coPpk(S.companies.find(c => c.id === N.companyId)));
@@ -492,8 +496,11 @@ function bindNote() {
     toast('התעודה נסגרה'); await viewNote(); window.scrollTo(0, document.body.scrollHeight);
   };
 
-  if ($('#shareCo')) $('#shareCo').onclick = () => shareNote('co');
   if ($('#shareGrp')) $('#shareGrp').onclick = () => shareNote('grp');
+  if ($('#sPhone')) $('#sPhone').onchange = async e => { N.cPhone = e.target.value.trim(); await save(); };
+  if ($('#sMail')) $('#sMail').onchange = async e => { coOf(N).email = e.target.value.trim(); await save(); };
+  if ($('#shareWa')) $('#shareWa').onclick = () => sendDirect('wa');
+  if ($('#shareMail')) $('#shareMail').onclick = () => sendDirect('mail');
   if ($('#view')) $('#view').onclick = viewPdf;
   if ($('#del')) $('#del').onclick = async () => {
     if (!confirm('לבטל את תעודה ' + fmtNo(N.no) + '?')) return;
@@ -623,6 +630,23 @@ async function uploadPending() {
     for (const n of S.notes.filter(x => x.status === 'closed' && !(x.pdf && x.pdf.link) && !x.freed)) { try { await uploadPdf(n); } catch (e) { break; } }
     await freeSpace();
   } finally { upBusy = false; }
+}
+// straight to the contact's WhatsApp / the company's mail, with the Drive link (no contact picking)
+const waNum = p => { const d = String(p || '').replace(/\D/g, ''); return /^0\d{8,9}$/.test(d) ? '972' + d.slice(1) : /^972\d{8,9}$/.test(d) ? d : ''; };
+async function sendDirect(kind) {
+  const n = N, co = coOf(n);
+  if (kind === 'wa') { const p = $('#sPhone'); if (p) n.cPhone = p.value.trim(); if (!waNum(n.cPhone)) return showErr('כתוב את הנייד של איש הקשר (למשל 0501234567).'); }
+  if (kind === 'mail') { const m = $('#sMail'); if (m) co.email = m.value.trim(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(co.email || '')) return showErr('כתוב את המייל של החברה. הוא נשמר, ובפעם הבאה כבר יופיע.'); }
+  await save();
+  if (!(S.sync && S.sync.k)) return shareNote(kind);   // not linked yet: share the PDF file as before
+  if (!navigator.onLine) return showErr('אין קליטה. נסה שוב כשיש קליטה.');
+  let link;
+  try { toast('מעלה לדרייב…', 6000); link = await uploadPdf(n); } catch (e) { return showErr('לא הצלחתי להעלות את התעודה. נסה שוב בעוד רגע.'); }
+  const title = 'תעודת משלוח ' + fmtNo(n.no) + ' · ' + heDate(n.date) + (S.biz.name ? ' · ' + S.biz.name : '');
+  n.sent[kind] = new Date().toISOString(); await save();
+  if (kind === 'wa') location.href = 'https://wa.me/' + waNum(n.cPhone) + '?text=' + encodeURIComponent(title + '\n' + link);
+  else location.href = 'mailto:' + co.email + '?subject=' + encodeURIComponent(title) + '&body=' + encodeURIComponent('שלום,\nמצורפת ' + title + ':\n' + link + '\n\nתודה,\n' + (S.biz.name || ''));
+  setTimeout(() => { if (N === n) viewNote(); }, 800);
 }
 async function shareNote(to) {
   const n = N;
