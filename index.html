@@ -108,7 +108,7 @@ const post = (a, body) => fetch(API + a, { method: 'POST', headers: { 'Content-T
 const slim = n => ({ id: n.id, no: fmtNo(n.no), date: n.date, companyId: n.companyId, company: coName(n.companyId), truck: n.truck, truckOther: n.truckOther,
   from: n.from, fromAddr: n.fromAddr, to: n.to, toAddr: n.toAddr, weight: n.weight, cargo: n.cargo, km: n.km, ppk: n.ppk, add: n.add,
   status: n.status, closedAt: n.closedAt, load: n.load, unload: n.unload, extra: n.extra,
-  photos: (n.load.photos || []).length, docs: (n.load.docs || []).length, signed: !!(n.unload && n.unload.sig) });
+  pdf: n.pdf && n.pdf.link, photos: (n.load.photos || []).length, docs: (n.load.docs || []).length, signed: !!(n.unload && n.unload.sig) });
 let syncT = null, syncing = false;
 function syncSoon() { if (S && S.sync && S.sync.k) { clearTimeout(syncT); syncT = setTimeout(syncNow, 1500); } }
 async function syncNow() {
@@ -122,7 +122,7 @@ async function syncNow() {
   catch (e) { /* no signal: tries again on the next save or when the phone is back online */ }
   syncing = false;
 }
-window.addEventListener('online', syncSoon);
+window.addEventListener('online', () => { syncSoon(); uploadPending(); });
 const fmtNo = n => String(n).padStart(S.padLen || 0, '0');
 const coName = id => (S.companies.find(c => c.id === id) || {}).name || '';
 async function photo(id) { if (!(id in PH)) PH[id] = (await idb.get('ph:' + id)) || ''; return PH[id]; }
@@ -228,7 +228,7 @@ function viewMaorNote(id) {
     ${X.on ? row('שינוע וסבלות', [X.what, [X.start, X.end].filter(Boolean).join(' – ')].filter(Boolean).join(' · ')) : ''}
     ${row('ק"מ', n.km)}${row('₪ לק"מ', n.ppk)}${row('תוספת', n.add)}
     ${amt ? `<div style="display:flex;justify-content:space-between;font-weight:700;padding-top:8px"><span>לחיוב</span><span>${shek(amt)} + מע"מ</span></div>` : ''}
-    <p class="muted" style="margin-top:10px">הצילומים והחתימה נשארים בטלפון של מאור ובקובץ ה-PDF שהוא שולח.</p></section>
+    ${n.pdf ? `<a class="btn brand" href="${esc(n.pdf)}" target="_blank" rel="noopener" style="display:block;text-align:center;margin-top:12px">📄 לפתוח את ה-PDF (צילומים וחתימה)</a>` : '<p class="muted" style="margin-top:10px">ה-PDF עוד לא עלה לדרייב (עולה כשלמאור יש קליטה).</p>'}</section>
     <button class="btn ghost" id="mback">חזרה</button>`;
   $('#mback').onclick = () => go('#');
 }
@@ -305,9 +305,9 @@ async function viewNote() {
   $('#title').textContent = 'תעודת משלוח ' + fmtNo(N.no);
   const coOpts = S.companies.slice().sort((a, b) => a.name.localeCompare(b.name, 'he')).map(c => `<option value="${c.id}" ${c.id === N.companyId ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
   const lw = waitOver(N.load), uw = waitOver(N.unload);
-  const photos = N.load.photos.map((id, i) => `<div class="ph"><img src="${PH[id]}" alt="מטען">${closed ? '' : `<button class="x" data-delp="${i}" aria-label="מחק">×</button>`}</div>`).join('')
+  const photos = N.load.photos.filter(id => PH[id] || !N.freed).map((id, i) => `<div class="ph"><img src="${PH[id]}" alt="מטען">${closed ? '' : `<button class="x" data-delp="${i}" aria-label="מחק">×</button>`}</div>`).join('')
     + (closed ? '' : `<label class="camera">📷<br>צילום מטען<input type="file" accept="image/*" capture="environment" id="cam" hidden></label>`);
-  const docs = docsOf(N).map((id, i) => `<div class="ph"><img src="${PH[id]}" alt="תעודת המפעל">${closed ? '' : `<button class="x" data-deld="${i}" aria-label="מחק">×</button>`}</div>`).join('')
+  const docs = docsOf(N).filter(id => PH[id] || !N.freed).map((id, i) => `<div class="ph"><img src="${PH[id]}" alt="תעודת המפעל">${closed ? '' : `<button class="x" data-deld="${i}" aria-label="מחק">×</button>`}</div>`).join('')
     + (closed ? '' : `<label class="camera">📄<br>צילום תעודה<input type="file" accept="image/*" capture="environment" id="cam2" hidden></label>`);
   const fromNav = N.fromAddr || N.from, toNav = N.toAddr || N.to;
   const loadCard = `
@@ -350,7 +350,7 @@ async function viewNote() {
       ${uw ? `<div class="wait">המתנה בפריקה מעל חצי שעה: ${fmtMin(uw)}</div>` : ''}
       <label class="f">שם מי שמקבל<input id="signer" value="${esc(N.unload.signer)}" ${dis}></label>
       <div class="f">חתימת הלקוח</div>
-      ${N.unload.sig ? `<img src="${PH[N.unload.sig]}" alt="חתימה" style="max-height:150px;background:#fff;border:1px solid var(--line);border-radius:12px">${closed ? '' : '<button class="btn ghost" id="resign" type="button">לחתום מחדש</button>'}`
+      ${N.unload.sig && N.freed && !PH[N.unload.sig] ? '<p>✓ הלקוח חתם (החתימה בתוך ה-PDF)</p>' : N.unload.sig ? `<img src="${PH[N.unload.sig]}" alt="חתימה" style="max-height:150px;background:#fff;border:1px solid var(--line);border-radius:12px">${closed ? '' : '<button class="btn ghost" id="resign" type="button">לחתום מחדש</button>'}`
         : `<div class="sigwrap"><canvas id="sig"></canvas><div class="hint">הלקוח חותם כאן באצבע</div></div><button class="btn ghost" id="sigclear" type="button">ניקוי חתימה</button>`}
       ${N.status === 'onway' ? `<button class="btn big" id="close">סגור תעודה</button>` : ''}
     </section>`;
@@ -365,7 +365,8 @@ async function viewNote() {
   const doneCard = !closed ? '' : `
     <section class="card"><h2>התעודה נסגרה ✓</h2>
       <p class="muted">${(lw + uw) ? 'המתנה לחיוב: ' + fmtMin(lw + uw) : 'בלי המתנה לחיוב'}</p>
-      <p class="muted">שולחים פעמיים: פעם לחברה, ופעם לקבוצה "מאור מסמכים".</p>
+      <p class="muted">שולחים פעמיים: פעם לחברה, ופעם לקבוצה "מאור מסמכים".${S.sync && S.sync.k ? ' נשלח קישור לתעודה בדרייב.' : ''}</p>
+      ${N.freed ? '<p class="muted">📁 התעודה שמורה בדרייב. התמונות נמחקו מהטלפון כדי לפנות מקום.</p>' : ''}
       <button class="btn big ${N.sent.co ? 'done' : ''}" id="shareCo">${N.sent.co ? '✓ נשלח לחברה · לשלוח שוב' : '1 · לשלוח לחברה'}</button>
       <button class="btn big ${N.sent.grp ? 'done' : ''}" id="shareGrp">${N.sent.grp ? '✓ נשלח לקבוצה · לשלוח שוב' : '2 · לשלוח לקבוצה מאור מסמכים'}</button>
       <button class="btn ghost" id="view">לראות את ה-PDF</button>
@@ -455,7 +456,7 @@ function bindNote() {
     if (!N.unload.signer) return showErr('מלא את השם של מי שמקבל.');
     if (exOf(N).on && (!exOf(N).start || !exOf(N).end)) return showErr('בשינוע וסבלות: מלא שעת התחלה ושעת סיום במקום.');
     if (!N.unload.sig) { if (!sigPad || sigPad.empty()) return showErr('הלקוח צריך לחתום.'); N.unload.sig = await addPhoto(sigPad.png()); }
-    N.status = 'closed'; N.closedAt = new Date().toISOString(); await save();
+    N.status = 'closed'; N.closedAt = new Date().toISOString(); await save(); setTimeout(uploadPending, 500);
     toast('התעודה נסגרה'); await viewNote(); window.scrollTo(0, document.body.scrollHeight);
   };
 
@@ -545,8 +546,59 @@ async function makePdf(n) {
 }
 const pdfName = n => 'תעודת משלוח ' + fmtNo(n.no) + ' - ' + coName(n.companyId) + '.pdf';
 
+// ---- the PDF in Google Drive: link for the client, photos leave the phone ----
+const upP = {};   // one upload per note at a time (closing starts one, "send" may ask at the same moment)
+function uploadPdf(n) {
+  if (n.pdf && n.pdf.link) return Promise.resolve(n.pdf.link);
+  return upP[n.id] || (upP[n.id] = uploadPdf1(n).finally(() => delete upP[n.id]));
+}
+async function uploadPdf1(n) {
+  if (!S.sync || !S.sync.k || !navigator.onLine || n.freed) throw new Error('offline');
+  const blob = await makePdf(n);
+  const st = await post('upstart', { k: S.sync.k, id: n.id, no: fmtNo(n.no), company: coName(n.companyId), date: n.date, size: blob.size });
+  const r = await fetch(st.url, { method: 'PUT', headers: { 'Content-Type': 'application/pdf' }, body: blob });
+  if (!r.ok) throw new Error('drive ' + r.status);
+  const f = await r.json();
+  const d = await post('updone', { k: S.sync.k, id: n.id, fileId: f.id });
+  n.pdf = { link: d.link, fileId: f.id, at: new Date().toISOString() };
+  await save();
+  return d.link;
+}
+// photos stay a week after the note is closed (a re-send or a fix), then only the Drive copy is kept
+async function freeSpace() {
+  const weekAgo = Date.now() - 7 * 864e5;
+  for (const n of S.notes) {
+    if (n.freed || !n.pdf || n.status !== 'closed' || new Date(n.closedAt || 0).getTime() > weekAgo) continue;
+    n.load.photos.concat(docsOf(n), n.unload.sig ? [n.unload.sig] : []).forEach(id => { idb.del('ph:' + id); delete PH[id]; });
+    n.freed = true;
+  }
+  await idb.set('state', S);
+}
+let upBusy = false;
+async function uploadPending() {
+  if (upBusy || !S || !S.sync || !S.sync.k || !navigator.onLine) return;
+  upBusy = true;
+  try {
+    for (const n of S.notes.filter(x => x.status === 'closed' && !(x.pdf && x.pdf.link) && !x.freed)) { try { await uploadPdf(n); } catch (e) { break; } }
+    await freeSpace();
+  } finally { upBusy = false; }
+}
 async function shareNote(to) {
   const n = N;
+  if (S.sync && S.sync.k && navigator.onLine) {
+    try {
+      toast('מעלה לדרייב…', 6000);
+      const link = await uploadPdf(n);
+      const text = 'תעודת משלוח ' + fmtNo(n.no) + ' · ' + heDate(n.date) + (S.biz.name ? ' · ' + S.biz.name : '') + '\n' + link;
+      if (navigator.share) await navigator.share({ text });
+      else location.href = 'https://wa.me/?text=' + encodeURIComponent(text);
+      n.sent[to] = new Date().toISOString(); await save(); viewNote(); return;
+    } catch (e) {
+      if (e.name === 'AbortError') return;
+      if (n.freed) return toast('לא הצלחתי להגיע לדרייב. נסה שוב כשיש קליטה.', 4000);
+      /* Drive not reachable: fall back to sending the file itself */
+    }
+  }
   try {
     toast('מכין PDF…');
     const file = new File([await makePdf(n)], pdfName(n), { type: 'application/pdf' });
@@ -561,6 +613,7 @@ async function shareNote(to) {
   }
 }
 async function viewPdf() {
+  if (N.pdf && N.pdf.link) { window.open(N.pdf.link, '_blank'); return; }
   try { toast('מכין PDF…'); downloadBlob(new File([await makePdf(N)], pdfName(N), { type: 'application/pdf' })); }
   catch (e) { toast('לא הצלחתי להכין PDF.'); }
 }
@@ -678,7 +731,7 @@ function installBox() {
     if (!/WhatsApp|FBAN|FBAV|FB_IAB|Instagram|Line\/|; wv\)/i.test(navigator.userAgent)) history.replaceState(null, '', location.pathname);   // keep the setup in the address when inside WhatsApp, so 'open in Chrome' carries it
   }
   render();
-  syncSoon();
+  syncSoon(); setTimeout(uploadPending, 4000);
 })();
 </script>
 </body>
