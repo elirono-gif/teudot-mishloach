@@ -99,7 +99,30 @@ const idb = (() => {
 let S = null;
 let N = null;              // note on screen
 const PH = {};             // photo id -> dataURL (loaded on demand)
-const save = () => idb.set('state', S);
+const save = async () => { await idb.set('state', S); syncSoon(); };
+
+// ---- copy to Eliron (text only, no photos). Maor's link carries S.sync.k (send), Eliron's S.view.k (read). ----
+const API = 'https://eliron-crm-demo.vercel.app/api/teuda?action=';
+const post = (a, body) => fetch(API + a, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(body) })
+  .then(r => r.ok ? r.json() : Promise.reject(new Error('http ' + r.status)));
+const slim = n => ({ id: n.id, no: fmtNo(n.no), date: n.date, companyId: n.companyId, company: coName(n.companyId), truck: n.truck, truckOther: n.truckOther,
+  from: n.from, fromAddr: n.fromAddr, to: n.to, toAddr: n.toAddr, weight: n.weight, cargo: n.cargo, km: n.km, ppk: n.ppk, add: n.add,
+  status: n.status, closedAt: n.closedAt, load: n.load, unload: n.unload, extra: n.extra,
+  photos: (n.load.photos || []).length, docs: (n.load.docs || []).length, signed: !!(n.unload && n.unload.sig) });
+let syncT = null, syncing = false;
+function syncSoon() { if (S && S.sync && S.sync.k) { clearTimeout(syncT); syncT = setTimeout(syncNow, 1500); } }
+async function syncNow() {
+  if (syncing || !S || !S.sync || !S.sync.k || !navigator.onLine) return;
+  const sent = S.sync.sent || (S.sync.sent = {}), notes = [], h = {};
+  S.notes.forEach(n => { const j = JSON.stringify(slim(n)); h[n.id] = j; if (sent[n.id] !== j) notes.push(Object.assign(slim(n), { upd: new Date().toISOString() })); });
+  const del = Object.keys(sent).filter(id => !h[id]);
+  if (!notes.length && !del.length) return;
+  syncing = true;
+  try { await post('push', { k: S.sync.k, notes, del }); notes.forEach(n => sent[n.id] = h[n.id]); del.forEach(id => delete sent[id]); S.sync.at = new Date().toISOString(); await idb.set('state', S); }
+  catch (e) { /* no signal: tries again on the next save or when the phone is back online */ }
+  syncing = false;
+}
+window.addEventListener('online', syncSoon);
 const fmtNo = n => String(n).padStart(S.padLen || 0, '0');
 const coName = id => (S.companies.find(c => c.id === id) || {}).name || '';
 async function photo(id) { if (!(id in PH)) PH[id] = (await idb.get('ph:' + id)) || ''; return PH[id]; }
@@ -115,7 +138,7 @@ const TRUCKS = ['פלטה עם רמפה', 'ארגז סגור', 'מנוף', 'מש
 const truckOf = n => n.truck === 'אחר' ? (n.truckOther || 'אחר') : (n.truck || '');
 async function addPhoto(data) { const id = newId(); PH[id] = data; await idb.set('ph:' + id, data); return id; }
 
-// Setup data comes in the link's #s=… part (never sent to any server).
+// Setup data comes in the link's #s=… part. Only the notes' text goes to the server (see syncNow), and only with a key from the link.
 function readLinkSetup() {
   const m = /[#&]s=([^&]+)/.exec(location.hash);
   if (!m) return null;
@@ -146,7 +169,68 @@ async function render() {
   if (h.startsWith('#note=')) { const id = h.slice(6); N = S.notes.find(n => n.id === id) || null; if (!N) return go('#'); return viewNote(); }
   if (h === '#settings') return viewSettings();
   if (h === '#profit') return viewProfit();
-  N = null; return viewHome();
+  if (h.startsWith('#mn=')) return viewMaorNote(h.slice(4));
+  N = null; return S.view ? viewMaor() : viewHome();
+}
+
+// ---- Eliron's view: Maor's notes from the server ----
+const ST = { loading: 'בהעמסה', onway: 'בדרך', closed: 'נסגרה', cancelled: 'בוטלה' };
+async function loadMaor() {
+  try { const r = await post('list', { k: S.view.k }); S.view.notes = r.notes || []; S.view.at = new Date().toISOString(); await idb.set('state', S); return true; }
+  catch (e) { return false; }
+}
+function maorRow(n) {
+  const amt = noteAmt(n);
+  return `<button class="item" data-mn="${esc(n.id)}"><span class="no">${esc(n.no)}</span>
+    <span><div>${esc(n.company || '')}</div><div class="sub">${heDate(n.date)} · ${esc(place(n, 'from'))} ← ${esc(place(n, 'to'))}${amt ? ' · ' + shek(amt) : ''}</div></span>
+    <span class="pill ${esc(n.status)}">${ST[n.status] || ''}</span></button>`;
+}
+async function viewMaor(fresh) {
+  $('#title').textContent = 'התעודות של מאור';
+  const all = (S.view.notes || []).filter(n => n.status !== 'cancelled');
+  const months = [...new Set(all.map(n => (n.date || '').slice(0, 7)).filter(Boolean).concat(today().slice(0, 7)))].sort().reverse();
+  const ym = months.includes(viewMaor.ym) ? viewMaor.ym : months[0];
+  const open = all.filter(n => n.status !== 'closed').sort((a, b) => String(b.no).localeCompare(String(a.no)));
+  const closed = all.filter(n => n.status === 'closed' && (n.date || '').startsWith(ym));
+  const byCo = {};
+  closed.forEach(n => (byCo[n.company || '—'] = byCo[n.company || '—'] || []).push(n));
+  const sum = a => a.reduce((s, n) => s + noteAmt(n), 0), km = a => a.reduce((s, n) => s + (+n.km || 0), 0);
+  $('#app').innerHTML = `
+    ${S.profit ? `<button class="btn brand" id="prof" style="width:100%;padding:14px">📊 כמה נשאר בכיס</button>` : ''}
+    ${installBox()}
+    <p class="muted" style="margin:0">${S.view.at ? 'עודכן ' + new Date(S.view.at).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'עוד לא נטען'} · <button class="btn ghost" id="mref" style="padding:4px 10px">רענון</button></p>
+    ${open.length ? `<section class="card"><h2>פתוחות עכשיו (${open.length})</h2><div class="list">${open.map(maorRow).join('')}</div></section>` : ''}
+    <section class="card">
+      <div style="display:flex;gap:10px;align-items:center;justify-content:space-between"><h2>נסגרו בחודש</h2>
+      <select id="mmonth" style="width:auto">${months.map(m => `<option value="${m}" ${m === ym ? 'selected' : ''}>${m.slice(5)}/${m.slice(0, 4)}</option>`).join('')}</select></div>
+      ${closed.length ? Object.keys(byCo).sort((a, b) => sum(byCo[b]) - sum(byCo[a])).map(c => `<details class="co" open><summary>${esc(c)} · ${byCo[c].length} תעודות · ${km(byCo[c])} ק"מ · <b>${shek(sum(byCo[c]))}</b></summary><div class="list">${byCo[c].sort((a, b) => String(a.no).localeCompare(String(b.no))).map(maorRow).join('')}</div></details>`).join('')
+        : '<p class="muted">אין תעודות סגורות בחודש הזה.</p>'}
+      ${closed.length ? `<div style="display:flex;justify-content:space-between;font-weight:700;border-top:1px solid var(--line);padding-top:8px"><span>סה"כ לחיוב (${closed.length} תעודות)</span><span>${shek(sum(closed))} + מע"מ</span></div>` : ''}
+    </section>`;
+  if ($('#prof')) $('#prof').onclick = () => go('#profit');
+  if ($('#inst')) $('#inst').onclick = async () => { deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; render(); };
+  $('#mmonth').onchange = e => { viewMaor.ym = e.target.value; viewMaor(true); };
+  $('#mref').onclick = async () => { $('#mref').textContent = '...'; if (!(await loadMaor())) toast('אין חיבור'); viewMaor(true); };
+  document.querySelectorAll('[data-mn]').forEach(b => b.onclick = () => go('#mn=' + b.dataset.mn));
+  if (!fresh) { if (await loadMaor() && !location.hash.startsWith('#mn=')) viewMaor(true); }
+}
+function viewMaorNote(id) {
+  const n = (S.view && S.view.notes || []).find(x => x.id === id);
+  if (!n) return go('#');
+  $('#title').textContent = 'תעודה ' + n.no;
+  const L = n.load || {}, U = n.unload || {}, X = n.extra || {}, amt = noteAmt(n);
+  const row = (k, v) => v ? `<div style="display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--line)"><span class="muted">${k}</span><span>${esc(String(v))}</span></div>` : '';
+  $('#app').innerHTML = `<section class="card"><h2>${esc(n.company || '')} <span class="pill ${esc(n.status)}">${ST[n.status] || ''}</span></h2>
+    ${row('תאריך', heDate(n.date))}${row('סוג משאית', n.truck === 'אחר' ? n.truckOther : n.truck)}
+    ${row('מאיפה', place(n, 'from'))}${row('לאן', place(n, 'to'))}${row('משקל', n.weight)}${row('מה מעמיסים', n.cargo)}
+    ${row('העמסה', [L.arrive, L.end].filter(Boolean).join(' – '))}${row('פריקה', [U.arrive, U.end].filter(Boolean).join(' – '))}
+    ${row('קיבל', U.signer)}${row('חתימה', n.signed ? '✓' : '')}${row('צילומי מטען', n.photos)}${row('תעודת מפעל', n.docs ? '✓' : '')}
+    ${X.on ? row('שינוע וסבלות', [X.what, [X.start, X.end].filter(Boolean).join(' – ')].filter(Boolean).join(' · ')) : ''}
+    ${row('ק"מ', n.km)}${row('₪ לק"מ', n.ppk)}${row('תוספת', n.add)}
+    ${amt ? `<div style="display:flex;justify-content:space-between;font-weight:700;padding-top:8px"><span>לחיוב</span><span>${shek(amt)} + מע"מ</span></div>` : ''}
+    <p class="muted" style="margin-top:10px">הצילומים והחתימה נשארים בטלפון של מאור ובקובץ ה-PDF שהוא שולח.</p></section>
+    <button class="btn ghost" id="mback">חזרה</button>`;
+  $('#mback').onclick = () => go('#');
 }
 
 function viewSetup() {
@@ -588,10 +672,13 @@ function installBox() {
     (setup.c || []).forEach(name => { if (!S.companies.some(c => c.name === name)) S.companies.push({ id: newId(), name }); });
     if (setup.l && /^\d{1,8}$/.test(setup.l) && (!S.next || !S.notes.length)) { S.next = +setup.l + 1; S.padLen = setup.l.length; }
     if (setup.p) S.profit = Object.assign({ fv: (S.profit && S.profit.fv) || {} }, setup.p);
+    if (setup.k && /^[0-9a-f]{20,64}$/.test(setup.k)) S.sync = Object.assign(S.sync || {}, { k: setup.k });
+    if (setup.v && /^[0-9a-f]{20,64}$/.test(setup.v)) { S.view = { k: setup.v }; S.next = S.next || 1; }
     await save();
     if (!/WhatsApp|FBAN|FBAV|FB_IAB|Instagram|Line\/|; wv\)/i.test(navigator.userAgent)) history.replaceState(null, '', location.pathname);   // keep the setup in the address when inside WhatsApp, so 'open in Chrome' carries it
   }
   render();
+  syncSoon();
 })();
 </script>
 </body>
