@@ -517,12 +517,8 @@ async function makePdf(n) {
       <tr><td style="${td}">העמסה</td><td style="${td}">${n.load.arrive}</td><td style="${td}">${n.load.end}</td><td style="${td}">${lw ? fmtMin(lw) : '—'}</td></tr>
       <tr><td style="${td}">פריקה</td><td style="${td}">${n.unload.arrive}</td><td style="${td}">${n.unload.end}</td><td style="${td}">${uw ? fmtMin(uw) : '—'}</td></tr>
     </table>
-    ${noteAmt(n) ? (() => { const base = (+n.km || 0) * (+n.ppk || 0), add = +n.add || 0, tot = base + add, vat = tot * VAT;
-      const r = (l, v, b) => `<tr${b ? ' style="font-weight:800;background:#f2f5f4"' : ''}><td style="${td}">${l}</td><td style="${td};width:30%;text-align:left" dir="ltr">${v}</td></tr>`;
-      return `<table style="width:100%;border-collapse:collapse;margin-bottom:14px">
-        ${base ? r(`הובלה: ${esc(n.km)} ק"מ × ${shek(+n.ppk)}`, shek(base)) : ''}
-        ${add ? r('תוספת (שינוע / סבלות / המתנה)', shek(add)) : ''}
-        ${r('סה"כ לפני מע"מ', shek(tot))}${r('מע"מ ' + Math.round(VAT * 100) + '%', shek(vat))}${r('סה"כ לתשלום', shek(tot + vat), 1)}</table>`; })() : ''}
+    ${noteAmt(n) ? (() => { const tot = (+n.km || 0) * (+n.ppk || 0) + (+n.add || 0);
+      return `<table style="width:100%;border-collapse:collapse;margin-bottom:14px"><tr style="font-weight:800;background:#f2f5f4"><td style="${td}">סה"כ לתשלום (לפני מע"מ)</td><td style="${td};width:40%;text-align:left">${shek(tot)} + מע"מ</td></tr></table>`; })() : ''}
     ${exOf(n).on ? `<table style="width:100%;border-collapse:collapse;margin-bottom:14px"><tr><td style="${td};width:28%;background:#f2f5f4">שינוע וסבלות</td><td style="${td}">${esc(exOf(n).what) || '—'}</td></tr><tr><td style="${td};background:#f2f5f4">זמן במקום</td><td style="${td}"><span dir="ltr">${exOf(n).start} – ${exOf(n).end}</span>${mins(exOf(n).start, exOf(n).end) != null ? ' · <b>' + fmtMin(mins(exOf(n).start, exOf(n).end)) + '</b>' : ''}</td></tr></table>` : ''}
     ${(lw + uw) ? `<div style="font-size:16px;font-weight:700;margin-bottom:14px">סה״כ המתנה לחיוב: ${fmtMin(lw + uw)}</div>` : ''}
     ${docsOf(n).length ? `<div style="font-size:14px;color:#444;margin-bottom:10px">מצורפת תעודת המשלוח של המפעל (${docsOf(n).length === 1 ? 'בעמוד הבא' : docsOf(n).length + ' עמודים בהמשך'}).</div>` : ''}
