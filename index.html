@@ -194,7 +194,7 @@ function viewHome() {
     <section class="card">
       <div style="display:flex;gap:10px;align-items:center;justify-content:space-between"><h2>התיק החודשי</h2>
       <select id="month" style="width:auto">${months.map(m => `<option value="${m}" ${m === ym ? 'selected' : ''}>${m.slice(5)}/${m.slice(0, 4)}</option>`).join('')}</select></div>
-      ${closed.length ? Object.keys(byCo).map(cid => `<details class="co"><summary>${esc(coName(cid))} · ${byCo[cid].length} תעודות${byCo[cid].some(noteAmt) ? ` · ${byCo[cid].reduce((s, n) => s + (+n.km || 0), 0)} ק"מ · <b>${shek(byCo[cid].reduce((s, n) => s + noteAmt(n), 0))}</b>` : ''}</summary><div class="list">${byCo[cid].sort((a, b) => a.no - b.no).map(noteRow).join('')}</div></details>`).join('') : '<p class="muted">עוד אין תעודות סגורות בחודש הזה.</p>'}
+      ${closed.length ? Object.keys(byCo).map(cid => `<details class="co" open><summary>${esc(coName(cid))} · ${byCo[cid].length} תעודות${byCo[cid].some(noteAmt) ? ` · ${byCo[cid].reduce((s, n) => s + (+n.km || 0), 0)} ק"מ · <b>${shek(byCo[cid].reduce((s, n) => s + noteAmt(n), 0))}</b>` : ''}</summary><div class="list">${byCo[cid].sort((a, b) => a.no - b.no).map(noteRow).join('')}</div></details>`).join('') : '<p class="muted">עוד אין תעודות סגורות בחודש הזה.</p>'}
       ${closed.some(noteAmt) ? `<div style="display:flex;justify-content:space-between;font-weight:700;border-top:1px solid var(--line);padding-top:8px"><span>סה"כ לחיוב בחודש</span><span>${shek(closed.reduce((s, n) => s + noteAmt(n), 0))} + מע"מ</span></div>` : ''}
     </section>
     <button class="btn ghost" id="set">הגדרות</button>`;
