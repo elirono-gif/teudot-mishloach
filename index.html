@@ -189,7 +189,7 @@ function viewHome() {
   $('#app').innerHTML = `
     ${S.profit ? `<button class="btn brand" id="prof" style="width:100%;padding:14px">📊 כמה נשאר בכיס</button>` : ''}
     ${installBox()}
-    <button class="btn big" id="new">+ תעודה חדשה · מס׳ ${fmtNo(S.next)}</button>
+    ${inApp() ? `<section class="card" style="background:#ffe3e0;border-color:transparent"><b>⛔ לא פותחים תעודות מתוך וואטסאפ</b><div style="margin-top:4px">מה שנעשה כאן נשמר רק בתוך וואטסאפ ולא יופיע באפליקציה. פותחים את האפליקציה מהאייקון במסך הבית.</div></section>` : `<button class="btn big" id="new">+ תעודה חדשה · מס׳ ${fmtNo(S.next)}</button>`}
     ${open.length ? `<section class="card"><h2>פתוחות עכשיו</h2><div class="list">${open.map(noteRow).join('')}</div></section>` : ''}
     <section class="card">
       <div style="display:flex;gap:10px;align-items:center;justify-content:space-between"><h2>התיק החודשי</h2>
@@ -199,7 +199,7 @@ function viewHome() {
     </section>
     <details class="card"><summary><b>כל התעודות בטלפון (${S.notes.length})</b></summary><div class="list" style="margin-top:10px">${S.notes.length ? S.notes.slice().sort((a, b) => b.no - a.no).map(noteRow).join('') : '<p class="muted">אין אף תעודה שמורה בטלפון הזה.</p>'}</div></details>
     <button class="btn ghost" id="set">הגדרות</button>`;
-  $('#new').onclick = async () => {
+  if ($('#new')) $('#new').onclick = async () => {
     const n = { id: newId(), no: S.next, date: today(), companyId: '', from: '', fromAddr: '', to: '', toAddr: '', weight: '', cargo: '',
       load: { arrive: '', end: '', photos: [], docs: [] }, unload: { arrive: '', end: '', signer: '', sig: '' }, status: 'loading', sent: {} };
     S.next++; S.notes.push(n); await save(); go('#note=' + n.id);
@@ -561,6 +561,7 @@ let deferredInstall = null;
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; if (!N && S && S.next) render(); });
 window.addEventListener('appinstalled', () => { deferredInstall = null; toast('האפליקציה הותקנה ✓'); });
+const inApp = () => !standalone() && /WhatsApp|FBAN|FBAV|FB_IAB|Instagram|Line\/|; wv\)/i.test(navigator.userAgent);
 function installBox() {
   if (standalone()) return '';
   const ua = navigator.userAgent, ios = /iphone|ipad|ipod/i.test(ua);
