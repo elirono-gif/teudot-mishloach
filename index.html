@@ -197,6 +197,7 @@ function viewHome() {
       ${closed.length ? Object.keys(byCo).map(cid => `<details class="co" open><summary>${esc(coName(cid))} · ${byCo[cid].length} תעודות${byCo[cid].some(noteAmt) ? ` · ${byCo[cid].reduce((s, n) => s + (+n.km || 0), 0)} ק"מ · <b>${shek(byCo[cid].reduce((s, n) => s + noteAmt(n), 0))}</b>` : ''}</summary><div class="list">${byCo[cid].sort((a, b) => a.no - b.no).map(noteRow).join('')}</div></details>`).join('') : '<p class="muted">עוד אין תעודות סגורות בחודש הזה.</p>'}
       ${closed.some(noteAmt) ? `<div style="display:flex;justify-content:space-between;font-weight:700;border-top:1px solid var(--line);padding-top:8px"><span>סה"כ לחיוב בחודש</span><span>${shek(closed.reduce((s, n) => s + noteAmt(n), 0))} + מע"מ</span></div>` : ''}
     </section>
+    <details class="card"><summary><b>כל התעודות בטלפון (${S.notes.length})</b></summary><div class="list" style="margin-top:10px">${S.notes.length ? S.notes.slice().sort((a, b) => b.no - a.no).map(noteRow).join('') : '<p class="muted">אין אף תעודה שמורה בטלפון הזה.</p>'}</div></details>
     <button class="btn ghost" id="set">הגדרות</button>`;
   $('#new').onclick = async () => {
     const n = { id: newId(), no: S.next, date: today(), companyId: '', from: '', fromAddr: '', to: '', toAddr: '', weight: '', cargo: '',
