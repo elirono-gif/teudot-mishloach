@@ -577,7 +577,8 @@ async function makePdf(n) {
         ${trip ? r('נסיעה' + (n.km ? ` (${esc(n.km)} ק"מ)` : ''), shek(trip), parts === 1) : ''}
         ${ot ? r('שעות נוספות בפריקה ובהעמסה' + (n.otH ? ` (${esc(n.otH)} ש׳)` : ''), shek(ot), parts === 1) : ''}
         ${wa ? r('תוספת המתנה', shek(wa), parts === 1) : ''}
-        ${parts > 1 ? r('סה"כ', shek(trip + ot + wa), 1) : ''}</table>`; })() : ''}
+        ${parts > 1 ? r('סה"כ', shek(trip + ot + wa), 1) : ''}</table>
+      <div style="font-size:12px;color:#666;margin:-8px 0 14px">* כל המחירים בתעודה אינם כוללים מע"מ</div>`; })() : ''}
     <div style="display:flex;gap:24px;align-items:flex-end;margin-top:10px">
       <div style="font-size:16px">התקבל ע״י: <b>${esc(n.unload.signer)}</b></div>
       ${n.unload.sig ? `<div><img src="${PH[n.unload.sig]}" style="height:90px;border-bottom:1px solid #333"><div style="font-size:12px;color:#555">חתימת המקבל</div></div>` : ''}
