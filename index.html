@@ -83,7 +83,9 @@ const heDate = iso => iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso
 const mins = (a, b) => { if (!a || !b) return null; let m = (+b.slice(0, 2) * 60 + +b.slice(3)) - (+a.slice(0, 2) * 60 + +a.slice(3)); if (m < 0) m += 1440; return m; };
 const waitOver = s => { const m = mins(s.arrive, s.end); return m == null ? 0 : Math.max(0, m - WAIT_FREE); };
 const fmtMin = m => m >= 60 ? Math.floor(m / 60) + ' ש׳ ' + (m % 60) + ' דק׳' : m + ' דק׳';
-const waze = q => 'https://waze.com/ul?q=' + encodeURIComponent(q) + '&navigate=yes';
+const waze = q => 'https://www.waze.com/ul?q=' + encodeURIComponent(q) + '&navigate=yes';
+const gmaps = q => 'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=' + encodeURIComponent(q);
+const navLinks = (kind, q, label) => `<div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap"><a class="waze" data-nav="${kind}" href="${waze(q)}" target="_blank" rel="noopener">🧭 ניווט ב-Waze ${label}</a><a class="waze" data-nav="${kind}" data-g="1" href="${gmaps(q)}" target="_blank" rel="noopener" style="font-weight:400">או Google Maps</a></div>`;
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 function toast(t, ms = 2600) { const el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => el.hidden = true, ms); }
 
@@ -337,11 +339,11 @@ async function viewNote() {
       <div class="f" style="font-weight:700">איסוף</div>
       <label class="f">כתובת האיסוף<input id="fromAddr" value="${esc(N.fromAddr || '')}" placeholder="רחוב ועיר" ${dis}></label>
       <label class="f">שם המקום / פרויקט<input id="from" value="${esc(N.from)}" placeholder="מפעל / מחסן / שם פרויקט" ${dis}></label>
-      ${fromNav && !closed ? `<a class="waze" href="${waze(fromNav)}" target="_blank" rel="noopener">🧭 ניווט ב-Waze לאיסוף</a>` : ''}
+      ${fromNav && !closed ? navLinks('from', fromNav, 'לאיסוף') : ''}
       <div class="f" style="font-weight:700">לאן נוסעים</div>
       <label class="f">כתובת<input id="toAddr" value="${esc(N.toAddr || '')}" placeholder="רחוב ועיר" ${dis}></label>
       <label class="f">שם המקום / פרויקט<input id="to" value="${esc(N.to)}" placeholder="אתר בנייה / פרויקט / מחסן" ${dis}></label>
-      ${toNav && !closed ? `<a class="waze" href="${waze(toNav)}" target="_blank" rel="noopener">🧭 ניווט ב-Waze ליעד</a>` : ''}
+      ${toNav && !closed ? navLinks('to', toNav, 'ליעד') : ''}
       <label class="f">הערות<textarea id="notes" rows="2" placeholder="הערות שונות" ${dis}>${esc(N.notes || '')}</textarea></label>
       <div class="card" style="background:#f6f9f8;gap:8px"><b>פרטי המטען</b>
         ${itemsOf(N).map((it, i) => `<div style="display:grid;grid-template-columns:1fr 80px auto;gap:8px;align-items:end"><label class="f">מה<input data-iw="${i}" value="${esc(it.what)}" placeholder="משטחים, מזגנים…" ${dis}></label><label class="f">כמות<input data-iq="${i}" value="${esc(it.qty)}" inputmode="numeric" ${dis}></label>${closed || itemsOf(N).length < 2 ? '<span></span>' : `<button class="btn ghost" data-idel="${i}" type="button" style="padding:10px">×</button>`}</div>`).join('')}
@@ -367,7 +369,7 @@ async function viewNote() {
     </section>`;
   const unloadCard = N.status === 'loading' ? '' : `
     <section class="card"><h2>2 · פריקה</h2>
-      ${toNav && !closed ? `<a class="waze" href="${waze(toNav)}" target="_blank" rel="noopener">🧭 ניווט ב-Waze לפריקה</a>` : ''}
+      ${toNav && !closed ? navLinks('to', toNav, 'לפריקה') : ''}
       ${timeField('ua', 'שעת הגעה לפריקה', N.unload.arrive, dis)}
       ${timeField('ue', 'שעת סיום פריקה', N.unload.end, dis)}
       <div class="wait">${uw ? 'המתנה בפריקה מעל חצי שעה: ' + fmtMin(uw) : 'המתנה בפריקה: אין'}</div>
@@ -440,6 +442,14 @@ function showErr(t) { $('#err').innerHTML = t ? `<div class="err">${esc(t)}</div
 let sigPad = null;
 function bindNote() {
   $('#home').onclick = async () => { await readFields(); go('#'); };
+  // navigation reads the address typed right now (the link may still hold an older text if the field was not left yet)
+  document.querySelectorAll('[data-nav]').forEach(a => a.onclick = e => {
+    const val = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+    const q = a.dataset.nav === 'from' ? (val('fromAddr') || val('from') || N.fromAddr || N.from) : (val('toAddr') || val('to') || N.toAddr || N.to);
+    if (!q) return;
+    e.preventDefault(); readFields();
+    window.open(a.dataset.g ? gmaps(q) : waze(q), '_blank', 'noopener');
+  });
   document.querySelectorAll('input,select,textarea').forEach(el => el.addEventListener('change', async () => {
     if (el.id === 'companyId' || el.id === 'cam' || el.id === 'cam2' || el.id === 'newcoName') return;
     await readFields(); if (['truck', 'la', 'le', 'ua', 'ue', 'sa', 'se', 'son', 'km', 'ppk', 'add', 'waitAdd', 'from', 'fromAddr', 'to', 'toAddr'].includes(el.id)) viewNote();
