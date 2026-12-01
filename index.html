@@ -106,7 +106,7 @@ const API = 'https://eliron-crm-demo.vercel.app/api/teuda?action=';
 const post = (a, body) => fetch(API + a, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(body) })
   .then(r => r.ok ? r.json() : Promise.reject(new Error('http ' + r.status)));
 const slim = n => ({ id: n.id, no: fmtNo(n.no), date: n.date, companyId: n.companyId, company: coName(n.companyId), truck: n.truck, truckOther: n.truckOther,
-  from: n.from, fromAddr: n.fromAddr, to: n.to, toAddr: n.toAddr, weight: n.weight, cargo: n.items ? itemsTxt(n) : n.cargo, km: n.km, ppk: n.ppk, add: n.add,
+  from: n.from, fromAddr: n.fromAddr, to: n.to, toAddr: n.toAddr, weight: n.weight, cargo: n.items ? itemsTxt(n) : n.cargo, km: n.km, ppk: n.ppk, add: n.add, waitAdd: n.waitAdd,
   otH: n.otH, notes: n.notes, cName: n.cName, cPhone: n.cPhone,
   status: n.status, closedAt: n.closedAt, load: n.load, unload: n.unload, extra: n.extra,
   pdf: n.pdf && n.pdf.link, photos: (n.load.photos || []).length, docs: (n.load.docs || []).length, signed: !!(n.unload && n.unload.sig) });
@@ -132,7 +132,7 @@ const docsOf = n => n.load.docs || (n.load.docs = []);
 const exOf = n => n.extra || (n.extra = { on: false, what: '', start: '', end: '' });
 // price per km: regular customers 15, new ones 18 (Maor, 26/11)
 const coPpk = c => (c && c.ppk != null) ? c.ppk : 15;
-const noteAmt = n => (+n.km || 0) * (+n.ppk || 0) + (+n.add || 0);
+const noteAmt = n => (+n.km || 0) * (+n.ppk || 0) + (+n.add || 0) + (+n.waitAdd || 0);
 const WEIGHT = 'עד 2.5 טון';   // the same on every note (Eliron, 30/11)
 const itemsOf = n => n.items || (n.items = n.cargo ? [{ what: n.cargo, qty: '' }] : [{ what: '', qty: '' }]);
 const itemsTxt = n => itemsOf(n).filter(i => i.what || i.qty).map(i => i.what + (i.qty ? ' × ' + i.qty : '')).join(', ');
@@ -219,7 +219,7 @@ async function viewMaor(fresh) {
       <select id="mmonth" style="width:auto">${months.map(m => `<option value="${m}" ${m === ym ? 'selected' : ''}>${m.slice(5)}/${m.slice(0, 4)}</option>`).join('')}</select></div>
       ${closed.length ? Object.keys(byCo).sort((a, b) => sum(byCo[b]) - sum(byCo[a])).map(c => `<details class="co" open><summary>${esc(c)} · ${byCo[c].length} תעודות · ${km(byCo[c])} ק"מ · <b>${shek(sum(byCo[c]))}</b></summary><div class="list">${byCo[c].sort((a, b) => String(a.no).localeCompare(String(b.no))).map(maorRow).join('')}</div></details>`).join('')
         : '<p class="muted">אין תעודות סגורות בחודש הזה.</p>'}
-      ${closed.length ? `<div style="display:flex;justify-content:space-between;font-weight:700;border-top:1px solid var(--line);padding-top:8px"><span>סה"כ לחיוב לפני מע"מ (${closed.length} תעודות)</span><span>${shek(sum(closed))}</span></div>` : ''}
+      ${closed.length ? `<div style="display:flex;justify-content:space-between;font-weight:700;border-top:1px solid var(--line);padding-top:8px"><span>סה"כ לחיוב (${closed.length} תעודות)</span><span>${shek(sum(closed))}</span></div>` : ''}
     </section>`;
   if ($('#prof')) $('#prof').onclick = () => go('#profit');
   if ($('#inst')) $('#inst').onclick = async () => { deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; render(); };
@@ -241,8 +241,8 @@ function viewMaorNote(id) {
     ${row('העמסה', [L.arrive, L.end].filter(Boolean).join(' – '))}${row('פריקה', [U.arrive, U.end].filter(Boolean).join(' – '))}
     ${row('קיבל', U.signer)}${row('חתימה', n.signed ? '✓' : '')}${row('צילומי מטען', n.photos)}${row('תעודת מפעל', n.docs ? '✓' : '')}
     ${X.on ? row('שינוע וסבלות', [X.what, [X.start, X.end].filter(Boolean).join(' – ')].filter(Boolean).join(' · ')) : ''}
-    ${row('ק"מ', n.km)}${row('₪ לק"מ', n.ppk)}${row('שעות נוספות', [n.otH && n.otH + ' ש׳', n.add && shek(+n.add)].filter(Boolean).join(' · '))}
-    ${amt ? `<div style="display:flex;justify-content:space-between;font-weight:700;padding-top:8px"><span>לחיוב לפני מע"מ</span><span>${shek(amt)}</span></div>` : ''}
+    ${row('ק"מ', n.km)}${row('₪ לק"מ', n.ppk)}${row('שעות נוספות', [n.otH && n.otH + ' ש׳', n.add && shek(+n.add)].filter(Boolean).join(' · '))}${row('תוספת המתנה', n.waitAdd && shek(+n.waitAdd))}
+    ${amt ? `<div style="display:flex;justify-content:space-between;font-weight:700;padding-top:8px"><span>לחיוב</span><span>${shek(amt)}</span></div>` : ''}
     ${n.pdf ? `<a class="btn brand" href="${esc(n.pdf)}" target="_blank" rel="noopener" style="display:block;text-align:center;margin-top:12px">📄 לפתוח את ה-PDF (צילומים וחתימה)</a>` : '<p class="muted" style="margin-top:10px">ה-PDF עוד לא עלה לדרייב (עולה כשלמאור יש קליטה).</p>'}</section>
     <button class="btn ghost" id="mback">חזרה</button>`;
   $('#mback').onclick = () => go('#');
@@ -294,7 +294,7 @@ function viewHome() {
       <div style="display:flex;gap:10px;align-items:center;justify-content:space-between"><h2>התיק החודשי</h2>
       <select id="month" style="width:auto">${months.map(m => `<option value="${m}" ${m === ym ? 'selected' : ''}>${m.slice(5)}/${m.slice(0, 4)}</option>`).join('')}</select></div>
       ${closed.length ? Object.keys(byCo).map(cid => `<details class="co" open><summary>${esc(coName(cid))} · ${byCo[cid].length} תעודות${byCo[cid].some(noteAmt) ? ` · ${byCo[cid].reduce((s, n) => s + (+n.km || 0), 0)} ק"מ · <b>${shek(byCo[cid].reduce((s, n) => s + noteAmt(n), 0))}</b>` : ''}</summary><div class="list">${byCo[cid].sort((a, b) => a.no - b.no).map(noteRow).join('')}</div></details>`).join('') : '<p class="muted">עוד אין תעודות סגורות בחודש הזה.</p>'}
-      ${closed.some(noteAmt) ? `<div style="display:flex;justify-content:space-between;font-weight:700;border-top:1px solid var(--line);padding-top:8px"><span>סה"כ לחיוב בחודש לפני מע"מ</span><span>${shek(closed.reduce((s, n) => s + noteAmt(n), 0))}</span></div>` : ''}
+      ${closed.some(noteAmt) ? `<div style="display:flex;justify-content:space-between;font-weight:700;border-top:1px solid var(--line);padding-top:8px"><span>סה"כ לחיוב בחודש</span><span>${shek(closed.reduce((s, n) => s + noteAmt(n), 0))}</span></div>` : ''}
     </section>
     <details class="card"><summary><b>כל התעודות בטלפון (${S.notes.length})</b></summary><div class="list" style="margin-top:10px">${S.notes.length ? S.notes.slice().sort((a, b) => b.no - a.no).map(noteRow).join('') : '<p class="muted">אין אף תעודה שמורה בטלפון הזה.</p>'}</div></details>
     <button class="btn ghost" id="set">הגדרות</button>`;
@@ -387,7 +387,11 @@ async function viewNote() {
     <section class="card"><h2>שעות נוספות בפריקה ובהעמסה</h2>
       <div class="row2"><label class="f">כמה שעות<input id="otH" type="number" inputmode="decimal" dir="ltr" value="${esc(N.otH || '')}" placeholder="0" ${dis}></label>
       <label class="f">סכום ₪<input id="add" type="number" inputmode="decimal" dir="ltr" value="${esc(N.add || '')}" placeholder="0" ${dis}></label></div>
-      ${amt ? `<div class="wait" style="background:#e6f0ee;color:var(--fg);font-weight:700">לחיוב לפני מע"מ: ${shek(amt)}</div>` : ''}
+    </section>
+    <section class="card"><h2>תוספת המתנה</h2>
+      <p class="muted" style="margin:0">${(lw + uw) ? 'המתנה מעל חצי שעה: ' + fmtMin(lw + uw) : 'לפי השעות אין המתנה מעל חצי שעה'}</p>
+      <label class="f">סכום תוספת המתנה ₪<input id="waitAdd" type="number" inputmode="decimal" dir="ltr" value="${esc(N.waitAdd || '')}" placeholder="0" ${dis}></label>
+      ${amt ? `<div class="wait" style="background:#e6f0ee;color:var(--fg);font-weight:700">לחיוב: ${shek(amt)}</div>` : ''}
     </section>`;
   const doneCard = !closed ? '' : `
     <section class="card"><h2>התעודה נסגרה ✓</h2>
@@ -408,7 +412,7 @@ async function viewNote() {
 async function readFields() {
   if (!N || N.status === 'closed') return;
   const v = id => { const el = document.getElementById(id); return el ? el.value : undefined; };
-  ['km', 'ppk', 'add', 'otH', 'notes', 'cName', 'cPhone'].forEach(k => { if (v(k) !== undefined) N[k] = v(k).trim(); });
+  ['km', 'ppk', 'add', 'waitAdd', 'otH', 'notes', 'cName', 'cPhone'].forEach(k => { if (v(k) !== undefined) N[k] = v(k).trim(); });
   document.querySelectorAll('[data-iw]').forEach(el => { const it = itemsOf(N)[+el.dataset.iw]; if (it) it.what = el.value.trim(); });
   document.querySelectorAll('[data-iq]').forEach(el => { const it = itemsOf(N)[+el.dataset.iq]; if (it) it.qty = el.value.trim(); });
   N.cargo = itemsTxt(N); N.weight = WEIGHT;
@@ -438,7 +442,7 @@ function bindNote() {
   $('#home').onclick = async () => { await readFields(); go('#'); };
   document.querySelectorAll('input,select,textarea').forEach(el => el.addEventListener('change', async () => {
     if (el.id === 'companyId' || el.id === 'cam' || el.id === 'cam2' || el.id === 'newcoName') return;
-    await readFields(); if (['truck', 'la', 'le', 'ua', 'ue', 'sa', 'se', 'son', 'km', 'ppk', 'add', 'from', 'fromAddr', 'to', 'toAddr'].includes(el.id)) viewNote();
+    await readFields(); if (['truck', 'la', 'le', 'ua', 'ue', 'sa', 'se', 'son', 'km', 'ppk', 'add', 'waitAdd', 'from', 'fromAddr', 'to', 'toAddr'].includes(el.id)) viewNote();
   }));
   if ($('#iadd')) $('#iadd').onclick = async () => { await readFields(); itemsOf(N).push({ what: '', qty: '' }); await save(); await viewNote(); const l = document.querySelectorAll('[data-iw]'); l[l.length - 1].focus(); };
   document.querySelectorAll('[data-idel]').forEach(b => b.onclick = async () => { await readFields(); itemsOf(N).splice(+b.dataset.idel, 1); N.cargo = itemsTxt(N); await save(); viewNote(); });
@@ -567,12 +571,13 @@ async function makePdf(n) {
       <tr><td style="${td}">פריקה</td><td style="${td}">${n.unload.arrive}</td><td style="${td}">${n.unload.end}</td><td style="${td}">${uw ? fmtMin(uw) : 'אין'}</td></tr>
     </table>
     ${exOf(n).on ? `<table style="width:100%;border-collapse:collapse;margin-bottom:14px"><tr><td style="${td};width:28%;background:#f2f5f4">שינוע וסבלות</td><td style="${td}">${esc(exOf(n).what) || '—'}</td></tr><tr><td style="${td};background:#f2f5f4">זמן במקום</td><td style="${td}"><span dir="ltr">${exOf(n).start} – ${exOf(n).end}</span>${mins(exOf(n).start, exOf(n).end) != null ? ' · <b>' + fmtMin(mins(exOf(n).start, exOf(n).end)) + '</b>' : ''}</td></tr></table>` : ''}
-    ${noteAmt(n) ? (() => { const trip = (+n.km || 0) * (+n.ppk || 0), ot = +n.add || 0;
+    ${noteAmt(n) ? (() => { const trip = (+n.km || 0) * (+n.ppk || 0), ot = +n.add || 0, wa = +n.waitAdd || 0, parts = [trip, ot, wa].filter(Boolean).length;
       const r = (l, v, b) => `<tr${b ? ' style="font-weight:800;background:#f2f5f4"' : ''}><td style="${td}">${l}</td><td style="${td};width:34%;text-align:left">${v}</td></tr>`;
       return `<table style="width:100%;border-collapse:collapse;margin-bottom:14px">
-        ${trip ? r('נסיעה' + (n.km ? ` (${esc(n.km)} ק"מ)` : '') + (ot ? '' : ' · לפני מע"מ'), shek(trip), !ot) : ''}
-        ${ot ? r('שעות נוספות בפריקה ובהעמסה' + (n.otH ? ` (${esc(n.otH)} ש׳)` : '') + (trip ? '' : ' · לפני מע"מ'), shek(ot), !trip) : ''}
-        ${trip && ot ? r('סה"כ לפני מע"מ', shek(trip + ot), 1) : ''}</table>`; })() : ''}
+        ${trip ? r('נסיעה' + (n.km ? ` (${esc(n.km)} ק"מ)` : ''), shek(trip), parts === 1) : ''}
+        ${ot ? r('שעות נוספות בפריקה ובהעמסה' + (n.otH ? ` (${esc(n.otH)} ש׳)` : ''), shek(ot), parts === 1) : ''}
+        ${wa ? r('תוספת המתנה', shek(wa), parts === 1) : ''}
+        ${parts > 1 ? r('סה"כ', shek(trip + ot + wa), 1) : ''}</table>`; })() : ''}
     <div style="display:flex;gap:24px;align-items:flex-end;margin-top:10px">
       <div style="font-size:16px">התקבל ע״י: <b>${esc(n.unload.signer)}</b></div>
       ${n.unload.sig ? `<div><img src="${PH[n.unload.sig]}" style="height:90px;border-bottom:1px solid #333"><div style="font-size:12px;color:#555">חתימת המקבל</div></div>` : ''}
