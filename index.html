@@ -73,7 +73,7 @@ button{font:inherit;cursor:pointer}
 
 <script>
 'use strict';
-const WAIT_FREE = 30; // minutes of waiting included at each stop
+const WAIT_FREE = 40; // 30 free minutes at each stop + 10 minutes slack (owner 3/12): counting starts after 40
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = n => String(n).padStart(2, '0');
@@ -358,7 +358,7 @@ async function viewNote() {
       <div><div class="f" style="margin-bottom:6px">צילום המטען לפני יציאה (עמוס) · תמונה אחת</div><div class="photos">${photos}</div></div>
       <div><div class="f" style="margin-bottom:6px">צילום תעודת המשלוח של המפעל (זו גם שעת היציאה)</div><div class="photos">${docs}</div></div>
       ${timeField('le', 'שעת יציאה', N.load.end, dis)}
-      <div class="wait">${lw ? 'המתנה בהעמסה מעל חצי שעה: ' + fmtMin(lw) : 'המתנה בהעמסה: אין'}</div>
+      <div class="wait">${lw ? 'המתנה בהעמסה מעל 40 דקות: ' + fmtMin(lw) : 'המתנה בהעמסה: אין'}</div>
       ${N.status === 'loading' ? `<button class="btn big" id="depart">סיימתי להעמיס · יוצא לדרך</button>` : ''}
     </section>`;
   const X = exOf(N), xm = mins(X.start, X.end);
@@ -376,7 +376,7 @@ async function viewNote() {
       ${timeField('ua', 'שעת הגעה לפריקה', N.unload.arrive, dis)}
       <div><div class="f" style="margin-bottom:6px">צילום אחרי הפריקה (זו גם שעת סיום הפריקה)</div><div class="photos">${uph}</div></div>
       ${timeField('ue', 'שעת סיום פריקה', N.unload.end, dis)}
-      <div class="wait">${uw ? 'המתנה בפריקה מעל חצי שעה: ' + fmtMin(uw) : 'המתנה בפריקה: אין'}</div>
+      <div class="wait">${uw ? 'המתנה בפריקה מעל 40 דקות: ' + fmtMin(uw) : 'המתנה בפריקה: אין'}</div>
       <label class="f">שם מי שמקבל<input id="signer" value="${esc(N.unload.signer)}" ${dis}></label>
       <div class="f">חתימת הלקוח</div>
       ${N.unload.sig && N.freed && !PH[N.unload.sig] ? '<p>✓ הלקוח חתם (החתימה בתוך ה-PDF)</p>' : N.unload.sig ? `<img src="${PH[N.unload.sig]}" alt="חתימה" style="max-height:150px;background:#fff;border:1px solid var(--line);border-radius:12px">${closed ? '' : '<button class="btn ghost" id="resign" type="button">לחתום מחדש</button>'}`
@@ -395,7 +395,7 @@ async function viewNote() {
       <label class="f">סכום ₪<input id="add" type="number" inputmode="decimal" dir="ltr" value="${esc(N.add || '')}" placeholder="0" ${dis}></label></div>
     </section>
     <section class="card"><h2>תוספת המתנה</h2>
-      <p class="muted" style="margin:0">${(lw + uw) ? 'המתנה מעל חצי שעה: ' + fmtMin(lw + uw) : 'לפי השעות אין המתנה מעל חצי שעה'}</p>
+      <p class="muted" style="margin:0">${(lw + uw) ? 'המתנה מעל 40 דקות: ' + fmtMin(lw + uw) : 'לפי השעות אין המתנה מעל 40 דקות'}</p>
       <label class="f">סכום תוספת המתנה ₪<input id="waitAdd" type="number" inputmode="decimal" dir="ltr" value="${esc(N.waitAdd || '')}" placeholder="0" ${dis}></label>
       ${amt ? `<div class="wait" style="background:#e6f0ee;color:var(--fg);font-weight:700">לחיוב: ${shek(amt)}</div>` : ''}
     </section>`;
@@ -588,7 +588,7 @@ async function makePdf(n) {
     ${n.load.photos.length ? `<div style="font-size:14px;color:#444;margin-bottom:6px">המטען לפני יציאה:</div><div style="margin-bottom:14px"><img src="${PH[n.load.photos[0]]}" style="width:300px;height:225px;object-fit:cover;border:1px solid #ccc"></div>` : ''}
     ${docsOf(n).length ? `<div style="font-size:14px;color:#444;margin-bottom:10px">תעודת המשלוח של המפעל מצורפת (${docsOf(n).length === 1 ? 'בעמוד הבא' : docsOf(n).length + ' עמודים בהמשך'}). שעת יציאה: <b>${esc(n.load.end)}</b></div>` : ''}
     <table style="width:100%;border-collapse:collapse;margin-bottom:14px;text-align:center">
-      <tr style="background:#f2f5f4"><td style="${td}"></td><td style="${td}">הגעה</td><td style="${td}">יציאה / סיום</td><td style="${td}">המתנה מעל 30 דק׳</td></tr>
+      <tr style="background:#f2f5f4"><td style="${td}"></td><td style="${td}">הגעה</td><td style="${td}">יציאה / סיום</td><td style="${td}">המתנה מעל 40 דק׳</td></tr>
       <tr><td style="${td}">העמסה</td><td style="${td}">${n.load.arrive}</td><td style="${td}">${n.load.end}</td><td style="${td}">${lw ? fmtMin(lw) : 'אין'}</td></tr>
       <tr><td style="${td}">פריקה</td><td style="${td}">${n.unload.arrive}</td><td style="${td}">${n.unload.end}</td><td style="${td}">${uw ? fmtMin(uw) : 'אין'}</td></tr>
     </table>
