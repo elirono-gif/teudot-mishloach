@@ -131,6 +131,7 @@ const coName = id => (S.companies.find(c => c.id === id) || {}).name || '';
 async function photo(id) { if (!(id in PH)) PH[id] = (await idb.get('ph:' + id)) || ''; return PH[id]; }
 const place = (n, k) => [n[k], n[k + 'Addr']].filter(Boolean).join(' · ');
 const docsOf = n => n.load.docs || (n.load.docs = []);
+const upOf = n => n.unload.photos || (n.unload.photos = []);   // photo after unloading = unloading end time
 const exOf = n => n.extra || (n.extra = { on: false, what: '', start: '', end: '' });
 // price per km: regular customers 15, new ones 18 (Maor, 26/11)
 const coPpk = c => (c && c.ppk != null) ? c.ppk : 15;
@@ -326,6 +327,8 @@ async function viewNote() {
     + (closed || N.load.photos.length ? '' : `<label class="camera">📷<br>צילום מטען<input type="file" accept="image/*" capture="environment" id="cam" hidden></label>`);
   const docs = docsOf(N).filter(id => PH[id] || !N.freed).map((id, i) => `<div class="ph"><img src="${PH[id]}" alt="תעודת המפעל">${closed ? '' : `<button class="x" data-deld="${i}" aria-label="מחק">×</button>`}</div>`).join('')
     + (closed ? '' : `<label class="camera">📄<br>צילום תעודה<input type="file" accept="image/*" capture="environment" id="cam2" hidden></label>`);
+  const uph = upOf(N).filter(id => PH[id] || !N.freed).map((id, i) => `<div class="ph"><img src="${PH[id]}" alt="אחרי הפריקה">${closed ? '' : `<button class="x" data-delu="${i}" aria-label="מחק">×</button>`}</div>`).join('')
+    + (closed ? '' : `<label class="camera">📷<br>צילום פריקה<input type="file" accept="image/*" capture="environment" id="cam3" hidden></label>`);
   const fromNav = N.fromAddr || N.from, toNav = N.toAddr || N.to;
   const loadCard = `
     <section class="card"><h2>1 · העמסה</h2>
@@ -371,6 +374,7 @@ async function viewNote() {
     <section class="card"><h2>2 · פריקה</h2>
       ${toNav && !closed ? navLinks('to', toNav, 'לפריקה') : ''}
       ${timeField('ua', 'שעת הגעה לפריקה', N.unload.arrive, dis)}
+      <div><div class="f" style="margin-bottom:6px">צילום אחרי הפריקה (זו גם שעת סיום הפריקה)</div><div class="photos">${uph}</div></div>
       ${timeField('ue', 'שעת סיום פריקה', N.unload.end, dis)}
       <div class="wait">${uw ? 'המתנה בפריקה מעל חצי שעה: ' + fmtMin(uw) : 'המתנה בפריקה: אין'}</div>
       <label class="f">שם מי שמקבל<input id="signer" value="${esc(N.unload.signer)}" ${dis}></label>
@@ -478,6 +482,14 @@ function bindNote() {
     try { docsOf(N).push(await addPhoto(await shrink(f, 2000, 0.8))); if (!N.load.end) N.load.end = nowHM(); await save(); viewNote(); }
     catch (e) { showErr('לא הצלחתי לשמור את התמונה. ייתכן שהזיכרון בטלפון מלא.'); }
   };
+  const cam3 = $('#cam3');
+  if (cam3) cam3.onchange = async () => {
+    const f = cam3.files[0]; if (!f) return;
+    await readFields();
+    try { upOf(N).push(await addPhoto(await shrink(f))); if (!N.unload.end) { N.unload.end = nowHM(); toast('נעצר · שעת סיום פריקה ' + N.unload.end); } await save(); viewNote(); }
+    catch (e) { showErr('לא הצלחתי לשמור את התמונה. ייתכן שהזיכרון בטלפון מלא.'); }
+  };
+  document.querySelectorAll('[data-delu]').forEach(b => b.onclick = async () => { const [id] = upOf(N).splice(+b.dataset.delu, 1); idb.del('ph:' + id); await save(); viewNote(); });
   document.querySelectorAll('[data-deld]').forEach(b => b.onclick = async () => { const [id] = docsOf(N).splice(+b.dataset.deld, 1); idb.del('ph:' + id); await save(); viewNote(); });
   document.querySelectorAll('[data-delp]').forEach(b => b.onclick = async () => { const [id] = N.load.photos.splice(+b.dataset.delp, 1); idb.del('ph:' + id); await save(); viewNote(); });
 
@@ -518,7 +530,7 @@ function bindNote() {
   if ($('#view')) $('#view').onclick = viewPdf;
   if ($('#del')) $('#del').onclick = async () => {
     if (!confirm('לבטל את תעודה ' + fmtNo(N.no) + '?')) return;
-    N.load.photos.concat(docsOf(N)).forEach(id => idb.del('ph:' + id));
+    N.load.photos.concat(docsOf(N), upOf(N)).forEach(id => idb.del('ph:' + id));
     S.notes = S.notes.filter(n => n !== N);
     if (N.no === S.next - 1) S.next--;   // the last number goes back only if nothing came after it
     await save(); go('#');
@@ -633,7 +645,7 @@ async function freeSpace() {
   const weekAgo = Date.now() - 7 * 864e5;
   for (const n of S.notes) {
     if (n.freed || !n.pdf || n.status !== 'closed' || new Date(n.closedAt || 0).getTime() > weekAgo) continue;
-    n.load.photos.concat(docsOf(n), n.unload.sig ? [n.unload.sig] : []).forEach(id => { idb.del('ph:' + id); delete PH[id]; });
+    n.load.photos.concat(docsOf(n), upOf(n), n.unload.sig ? [n.unload.sig] : []).forEach(id => { idb.del('ph:' + id); delete PH[id]; });
     n.freed = true;
   }
   await idb.set('state', S);
