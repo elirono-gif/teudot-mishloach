@@ -108,7 +108,7 @@ const API = 'https://eliron-crm-demo.vercel.app/api/teuda?action=';
 const post = (a, body) => fetch(API + a, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(body) })
   .then(r => r.ok ? r.json() : Promise.reject(new Error('http ' + r.status)));
 const slim = n => ({ id: n.id, no: fmtNo(n.no), date: n.date, companyId: n.companyId, company: coName(n.companyId), truck: n.truck, truckOther: n.truckOther,
-  from: n.from, fromAddr: n.fromAddr, to: n.to, toAddr: n.toAddr, weight: n.weight, cargo: n.items ? itemsTxt(n) : n.cargo, km: n.km, ppk: n.ppk, add: n.add, waitAdd: n.waitAdd,
+  from: n.from, fromAddr: n.fromAddr, to: n.to, toAddr: n.toAddr, weight: n.weight, cargo: n.items ? itemsTxt(n) : n.cargo, km: n.km, ppk: n.ppk, fixed: n.fixed, xOn: n.xOn, add: n.add, waitAdd: n.waitAdd,
   otH: n.otH, notes: n.notes, cName: n.cName, cPhone: n.cPhone,
   status: n.status, closedAt: n.closedAt, load: n.load, unload: n.unload, extra: n.extra,
   pdf: n.pdf && n.pdf.link, photos: (n.load.photos || []).length, docs: (n.load.docs || []).length, signed: !!(n.unload && n.unload.sig) });
@@ -135,7 +135,8 @@ const upOf = n => n.unload.photos || (n.unload.photos = []);   // photo after un
 const exOf = n => n.extra || (n.extra = { on: false, what: '', start: '', end: '' });
 // price per km: regular customers 15, new ones 18 (Maor, 26/11)
 const coPpk = c => (c && c.ppk != null) ? c.ppk : 15;
-const noteAmt = n => (+n.km || 0) * (+n.ppk || 0) + (+n.add || 0) + (+n.waitAdd || 0);
+const tripOf = n => +n.fixed > 0 ? +n.fixed : (+n.km || 0) * (+n.ppk || 0);   // agreed price wins over km x price
+const noteAmt = n => tripOf(n) + (+n.add || 0) + (+n.waitAdd || 0);
 const WEIGHT = 'עד 2.5 טון';   // the same on every note (Eliron, 30/11)
 const itemsOf = n => n.items || (n.items = n.cargo ? [{ what: n.cargo, qty: '' }] : [{ what: '', qty: '' }]);
 const itemsTxt = n => itemsOf(n).filter(i => i.what || i.qty).map(i => i.what + (i.qty ? ' × ' + i.qty : '')).join(', ');
@@ -244,7 +245,7 @@ function viewMaorNote(id) {
     ${row('העמסה', [L.arrive, L.end].filter(Boolean).join(' – '))}${row('פריקה', [U.arrive, U.end].filter(Boolean).join(' – '))}
     ${row('קיבל', U.signer)}${row('חתימה', n.signed ? '✓' : '')}${row('צילומי מטען', n.photos)}${row('תעודת מפעל', n.docs ? '✓' : '')}
     ${X.on ? row('שינוע וסבלות', [X.what, [X.start, X.end].filter(Boolean).join(' – ')].filter(Boolean).join(' · ')) : ''}
-    ${row('ק"מ', n.km)}${row('₪ לק"מ', n.ppk)}${row('שעות נוספות', [n.otH && n.otH + ' ש׳', n.add && shek(+n.add)].filter(Boolean).join(' · '))}${row('תוספת המתנה', n.waitAdd && shek(+n.waitAdd))}
+    ${row('מחיר מוסכם', n.fixed && shek(+n.fixed))}${row('ק"מ', n.km)}${row('₪ לק"מ', n.fixed ? '' : n.ppk)}${row('שעות נוספות', [n.otH && n.otH + ' ש׳', n.add && shek(+n.add)].filter(Boolean).join(' · '))}${row('תוספת המתנה', n.waitAdd && shek(+n.waitAdd))}
     ${amt ? `<div style="display:flex;justify-content:space-between;font-weight:700;padding-top:8px"><span>לחיוב</span><span>${shek(amt)}</span></div>` : ''}
     ${n.pdf ? `<a class="btn brand" href="${esc(n.pdf)}" target="_blank" rel="noopener" style="display:block;text-align:center;margin-top:12px">📄 לפתוח את ה-PDF (צילומים וחתימה)</a>` : '<p class="muted" style="margin-top:10px">ה-PDF עוד לא עלה לדרייב (עולה כשלמאור יש קליטה).</p>'}</section>
     <button class="btn ghost" id="mback">חזרה</button>`;
@@ -317,7 +318,14 @@ function timeField(id, label, val, dis) {
   return `<label class="f">${label}<span class="timebox"><input type="time" id="${id}" value="${esc(val)}" ${dis}><button type="button" class="btn now" data-now="${id}" ${dis}>עכשיו</button></span></label>`;
 }
 
-let FIX = null;   // id of a closed note whose price is being corrected
+let FIX = null;
+// the same amount typed in both extras is usually the agreed price typed twice (Kerem 01274, Klima 01275)
+function priceOk(n) {
+  const a = +n.add || 0, w = +n.waitAdd || 0;
+  if (a && a === w && !confirm('רשמת ' + shek(a) + ' גם בשעות נוספות וגם בהמתנה. זה נכון?\n\nאם זה המחיר שסגרתם – לחץ ביטול, ורשום אותו ב"מחיר מוסכם לנסיעה".')) return false;
+  if (+n.fixed > 0 && (a === +n.fixed || w === +n.fixed) && !confirm('המחיר המוסכם (' + shek(+n.fixed) + ') רשום גם כתוספת. זה נכון?')) return false;
+  return true;
+}   // id of a closed note whose price is being corrected
 async function viewNote() {
   const closed = N.status === 'closed', dis = closed ? 'disabled' : '', fixing = closed && FIX === N.id, pdis = closed && !fixing ? 'disabled' : '';
   await Promise.all(N.load.photos.concat(docsOf(N), N.unload.sig ? [N.unload.sig] : []).map(photo));
@@ -385,19 +393,20 @@ async function viewNote() {
       ${N.status === 'onway' ? `<button class="btn big" id="close">סגור תעודה</button>` : ''}
     </section>`;
   const amt = noteAmt(N);
+  const xOn = !!(N.xOn || +N.add || +N.waitAdd || +N.otH);
   const payCard = `
     <section class="card"><h2>תמחור נסיעה</h2>
+      <label class="f">מחיר מוסכם לנסיעה ₪ (אם סגרתם סכום קבוע)<input id="fixed" type="number" inputmode="decimal" dir="ltr" value="${esc(N.fixed || '')}" placeholder="לא סגרנו סכום – לפי ק&quot;מ" ${pdis}></label>
       <div class="row2"><label class="f">ק"מ<input id="km" type="number" inputmode="decimal" dir="ltr" value="${esc(N.km || '')}" ${pdis}></label>
-      <label class="f">₪ לק"מ<input id="ppk" type="number" inputmode="decimal" dir="ltr" value="${esc(N.ppk == null ? '' : N.ppk)}" ${pdis}></label></div>
-      ${(+N.km || 0) * (+N.ppk || 0) ? `<div class="muted">נסיעה: ${shek((+N.km || 0) * (+N.ppk || 0))}</div>` : '<p class="muted">המחיר לק"מ מגיע מהחברה. אפשר לשנות לתעודה הזאת.</p>'}
+      ${+N.fixed > 0 ? '<span></span>' : `<label class="f">₪ לק"מ<input id="ppk" type="number" inputmode="decimal" dir="ltr" value="${esc(N.ppk == null ? '' : N.ppk)}" ${pdis}></label>`}</div>
+      ${+N.fixed > 0 ? `<div class="muted">נסיעה: ${shek(+N.fixed)} (מחיר מוסכם, הק"מ רק לרישום)</div>` : tripOf(N) ? `<div class="muted">נסיעה: ${shek(tripOf(N))}</div>` : '<p class="muted">המחיר לק"מ מגיע מהחברה. אפשר לשנות לתעודה הזאת.</p>'}
     </section>
-    <section class="card"><h2>שעות נוספות בפריקה ובהעמסה</h2>
-      <div class="row2"><label class="f">כמה שעות<input id="otH" type="number" inputmode="decimal" dir="ltr" value="${esc(N.otH || '')}" placeholder="0" ${pdis}></label>
-      <label class="f">סכום ₪<input id="add" type="number" inputmode="decimal" dir="ltr" value="${esc(N.add || '')}" placeholder="0" ${pdis}></label></div>
-    </section>
-    <section class="card"><h2>תוספת המתנה</h2>
-      <p class="muted" style="margin:0">${(lw + uw) ? 'המתנה מעל 40 דקות: ' + fmtMin(lw + uw) : 'לפי השעות אין המתנה מעל 40 דקות'}</p>
-      <label class="f">סכום תוספת המתנה ₪<input id="waitAdd" type="number" inputmode="decimal" dir="ltr" value="${esc(N.waitAdd || '')}" placeholder="0" ${pdis}></label>
+    <section class="card"><h2>שעות נוספות / המתנה</h2>
+      <p class="muted" style="margin:0">${(lw + uw) ? 'לפי השעות: המתנה מעל 40 דקות ' + fmtMin(lw + uw) : 'לפי השעות אין המתנה מעל 40 דקות'}</p>
+      <label style="display:flex;gap:10px;align-items:center;font-size:1.05rem"><input type="checkbox" id="xon" style="width:auto;transform:scale(1.4)" ${xOn ? 'checked' : ''} ${pdis}> היו שעות נוספות או המתנה (תוספת מעל מחיר הנסיעה)</label>
+      ${xOn ? `<div class="row2"><label class="f">שעות נוספות – כמה שעות<input id="otH" type="number" inputmode="decimal" dir="ltr" value="${esc(N.otH || '')}" placeholder="0" ${pdis}></label>
+      <label class="f">שעות נוספות – סכום ₪<input id="add" type="number" inputmode="decimal" dir="ltr" value="${esc(N.add || '')}" placeholder="0" ${pdis}></label></div>
+      <label class="f">תוספת המתנה – סכום ₪<input id="waitAdd" type="number" inputmode="decimal" dir="ltr" value="${esc(N.waitAdd || '')}" placeholder="0" ${pdis}></label>` : ''}
       ${amt ? `<div class="wait" style="background:#e6f0ee;color:var(--fg);font-weight:700">לחיוב: ${shek(amt)}</div>` : ''}
       ${fixing ? `<button class="btn big" id="fixSave">שמירת התיקון · PDF חדש</button><button class="btn ghost" id="fixCancel">ביטול</button>` : ''}
     </section>`;
@@ -423,11 +432,11 @@ async function readFields() {
   if (!N) return;
   if (N.status === 'closed') {   // only the price can change on a closed note, and only in "תיקון מחיר"
     if (FIX !== N.id) return;
-    ['km', 'ppk', 'add', 'waitAdd', 'otH'].forEach(k => { const el = document.getElementById(k); if (el) N[k] = el.value.trim(); });
+    ['fixed', 'km', 'ppk', 'add', 'waitAdd', 'otH'].forEach(k => { const el = document.getElementById(k); if (el) N[k] = el.value.trim(); });
     return;
   }
   const v = id => { const el = document.getElementById(id); return el ? el.value : undefined; };
-  ['km', 'ppk', 'add', 'waitAdd', 'otH', 'notes', 'cName', 'cPhone'].forEach(k => { if (v(k) !== undefined) N[k] = v(k).trim(); });
+  ['fixed', 'km', 'ppk', 'add', 'waitAdd', 'otH', 'notes', 'cName', 'cPhone'].forEach(k => { if (v(k) !== undefined) N[k] = v(k).trim(); });
   document.querySelectorAll('[data-iw]').forEach(el => { const it = itemsOf(N)[+el.dataset.iw]; if (it) it.what = el.value.trim(); });
   document.querySelectorAll('[data-iq]').forEach(el => { const it = itemsOf(N)[+el.dataset.iq]; if (it) it.qty = el.value.trim(); });
   N.cargo = itemsTxt(N); N.weight = WEIGHT;
@@ -465,7 +474,7 @@ function bindNote() {
   });
   document.querySelectorAll('input,select,textarea').forEach(el => el.addEventListener('change', async () => {
     if (el.id === 'companyId' || el.id === 'cam' || el.id === 'cam2' || el.id === 'newcoName') return;
-    await readFields(); if (['truck', 'la', 'le', 'ua', 'ue', 'sa', 'se', 'son', 'km', 'ppk', 'add', 'waitAdd', 'from', 'fromAddr', 'to', 'toAddr'].includes(el.id)) viewNote();
+    await readFields(); if (['truck', 'la', 'le', 'ua', 'ue', 'sa', 'se', 'son', 'fixed', 'km', 'ppk', 'add', 'waitAdd', 'from', 'fromAddr', 'to', 'toAddr'].includes(el.id)) viewNote();
   }));
   if ($('#iadd')) $('#iadd').onclick = async () => { await readFields(); itemsOf(N).push({ what: '', qty: '' }); await save(); await viewNote(); const l = document.querySelectorAll('[data-iw]'); l[l.length - 1].focus(); };
   document.querySelectorAll('[data-idel]').forEach(b => b.onclick = async () => { await readFields(); itemsOf(N).splice(+b.dataset.idel, 1); N.cargo = itemsTxt(N); await save(); viewNote(); });
@@ -527,6 +536,7 @@ function bindNote() {
     if (!N.unload.signer) return showErr('מלא את השם של מי שמקבל.');
     if (exOf(N).on && (!exOf(N).start || !exOf(N).end)) return showErr('בשינוע וסבלות: מלא שעת התחלה ושעת סיום במקום.');
     if (!N.unload.sig) { if (!sigPad || sigPad.empty()) return showErr('הלקוח צריך לחתום.'); N.unload.sig = await addPhoto(sigPad.png()); }
+    if (!priceOk(N)) return;
     N.status = 'closed'; N.closedAt = new Date().toISOString(); await save(); setTimeout(uploadPending, 500);
     toast('התעודה נסגרה'); await viewNote(); window.scrollTo(0, document.body.scrollHeight);
   };
@@ -537,10 +547,11 @@ function bindNote() {
   if ($('#shareWa')) $('#shareWa').onclick = () => sendDirect('wa');
   if ($('#shareMail')) $('#shareMail').onclick = () => sendDirect('mail');
   if ($('#view')) $('#view').onclick = viewPdf;
+  if ($('#xon')) $('#xon').onchange = async e => { await readFields(); N.xOn = e.target.checked; if (!N.xOn) { N.add = ''; N.waitAdd = ''; N.otH = ''; } if (N.status !== 'closed') await save(); viewNote(); };
   if ($('#fix')) $('#fix').onclick = () => { FIX = N.id; viewNote().then(() => $('#km') && $('#km').scrollIntoView({ block: 'center' })); };
   if ($('#fixCancel')) $('#fixCancel').onclick = async () => { FIX = null; S = (await idb.get('state')) || S; N = S.notes.find(n => n.id === N.id) || N; viewNote(); };
   if ($('#fixSave')) $('#fixSave').onclick = async () => {
-    await readFields(); FIX = null;
+    await readFields(); if (!priceOk(N)) return; FIX = null;
     N.fixedAt = new Date().toISOString(); N.pdf = null; N.sent = {};   // a new PDF; the old file stays in Drive
     await save(); toast('המחיר תוקן · מכין PDF חדש', 4000);
     try { await uploadPdf(N); toast('✓ PDF חדש בדרייב. אפשר לשלוח שוב ללקוח', 4000); } catch (e) { setTimeout(uploadPending, 500); }
@@ -611,10 +622,10 @@ async function makePdf(n) {
       <tr><td style="${td}">פריקה</td><td style="${td}">${n.unload.arrive}</td><td style="${td}">${n.unload.end}</td><td style="${td}">${uw ? fmtMin(uw) : 'אין'}</td></tr>
     </table>
     ${exOf(n).on ? `<table style="width:100%;border-collapse:collapse;margin-bottom:14px"><tr><td style="${td};width:28%;background:#f2f5f4">שינוע וסבלות</td><td style="${td}">${esc(exOf(n).what) || '—'}</td></tr><tr><td style="${td};background:#f2f5f4">זמן במקום</td><td style="${td}"><span dir="ltr">${exOf(n).start} – ${exOf(n).end}</span>${mins(exOf(n).start, exOf(n).end) != null ? ' · <b>' + fmtMin(mins(exOf(n).start, exOf(n).end)) + '</b>' : ''}</td></tr></table>` : ''}
-    ${noteAmt(n) ? (() => { const trip = (+n.km || 0) * (+n.ppk || 0), ot = +n.add || 0, wa = +n.waitAdd || 0, parts = [trip, ot, wa].filter(Boolean).length;
+    ${noteAmt(n) ? (() => { const trip = tripOf(n), ot = +n.add || 0, wa = +n.waitAdd || 0, parts = [trip, ot, wa].filter(Boolean).length;
       const r = (l, v, b) => `<tr${b ? ' style="font-weight:800;background:#f2f5f4"' : ''}><td style="${td}">${l}</td><td style="${td};width:34%;text-align:left">${v}</td></tr>`;
       return `<table style="width:100%;border-collapse:collapse;margin-bottom:14px">
-        ${trip ? r('נסיעה' + (n.km ? ` (${esc(n.km)} ק"מ)` : ''), shek(trip), parts === 1) : ''}
+        ${trip ? r('נסיעה' + (+n.fixed > 0 ? ' (מחיר מוסכם)' : n.km ? ` (${esc(n.km)} ק"מ)` : ''), shek(trip), parts === 1) : ''}
         ${ot ? r('שעות נוספות בפריקה ובהעמסה' + (n.otH ? ` (${esc(n.otH)} ש׳)` : ''), shek(ot), parts === 1) : ''}
         ${wa ? r('תוספת המתנה', shek(wa), parts === 1) : ''}
         ${parts > 1 ? r('סה"כ', shek(trip + ot + wa), 1) : ''}</table>
