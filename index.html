@@ -317,8 +317,9 @@ function timeField(id, label, val, dis) {
   return `<label class="f">${label}<span class="timebox"><input type="time" id="${id}" value="${esc(val)}" ${dis}><button type="button" class="btn now" data-now="${id}" ${dis}>עכשיו</button></span></label>`;
 }
 
+let FIX = null;   // id of a closed note whose price is being corrected
 async function viewNote() {
-  const closed = N.status === 'closed', dis = closed ? 'disabled' : '';
+  const closed = N.status === 'closed', dis = closed ? 'disabled' : '', fixing = closed && FIX === N.id, pdis = closed && !fixing ? 'disabled' : '';
   await Promise.all(N.load.photos.concat(docsOf(N), N.unload.sig ? [N.unload.sig] : []).map(photo));
   $('#title').textContent = 'תעודת משלוח ' + fmtNo(N.no);
   const coOpts = S.companies.slice().sort((a, b) => a.name.localeCompare(b.name, 'he')).map(c => `<option value="${c.id}" ${c.id === N.companyId ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
@@ -386,18 +387,19 @@ async function viewNote() {
   const amt = noteAmt(N);
   const payCard = `
     <section class="card"><h2>תמחור נסיעה</h2>
-      <div class="row2"><label class="f">ק"מ<input id="km" type="number" inputmode="decimal" dir="ltr" value="${esc(N.km || '')}" ${dis}></label>
-      <label class="f">₪ לק"מ<input id="ppk" type="number" inputmode="decimal" dir="ltr" value="${esc(N.ppk == null ? '' : N.ppk)}" ${dis}></label></div>
+      <div class="row2"><label class="f">ק"מ<input id="km" type="number" inputmode="decimal" dir="ltr" value="${esc(N.km || '')}" ${pdis}></label>
+      <label class="f">₪ לק"מ<input id="ppk" type="number" inputmode="decimal" dir="ltr" value="${esc(N.ppk == null ? '' : N.ppk)}" ${pdis}></label></div>
       ${(+N.km || 0) * (+N.ppk || 0) ? `<div class="muted">נסיעה: ${shek((+N.km || 0) * (+N.ppk || 0))}</div>` : '<p class="muted">המחיר לק"מ מגיע מהחברה. אפשר לשנות לתעודה הזאת.</p>'}
     </section>
     <section class="card"><h2>שעות נוספות בפריקה ובהעמסה</h2>
-      <div class="row2"><label class="f">כמה שעות<input id="otH" type="number" inputmode="decimal" dir="ltr" value="${esc(N.otH || '')}" placeholder="0" ${dis}></label>
-      <label class="f">סכום ₪<input id="add" type="number" inputmode="decimal" dir="ltr" value="${esc(N.add || '')}" placeholder="0" ${dis}></label></div>
+      <div class="row2"><label class="f">כמה שעות<input id="otH" type="number" inputmode="decimal" dir="ltr" value="${esc(N.otH || '')}" placeholder="0" ${pdis}></label>
+      <label class="f">סכום ₪<input id="add" type="number" inputmode="decimal" dir="ltr" value="${esc(N.add || '')}" placeholder="0" ${pdis}></label></div>
     </section>
     <section class="card"><h2>תוספת המתנה</h2>
       <p class="muted" style="margin:0">${(lw + uw) ? 'המתנה מעל 40 דקות: ' + fmtMin(lw + uw) : 'לפי השעות אין המתנה מעל 40 דקות'}</p>
-      <label class="f">סכום תוספת המתנה ₪<input id="waitAdd" type="number" inputmode="decimal" dir="ltr" value="${esc(N.waitAdd || '')}" placeholder="0" ${dis}></label>
+      <label class="f">סכום תוספת המתנה ₪<input id="waitAdd" type="number" inputmode="decimal" dir="ltr" value="${esc(N.waitAdd || '')}" placeholder="0" ${pdis}></label>
       ${amt ? `<div class="wait" style="background:#e6f0ee;color:var(--fg);font-weight:700">לחיוב: ${shek(amt)}</div>` : ''}
+      ${fixing ? `<button class="btn big" id="fixSave">שמירת התיקון · PDF חדש</button><button class="btn ghost" id="fixCancel">ביטול</button>` : ''}
     </section>`;
   const doneCard = !closed ? '' : `
     <section class="card"><h2>התעודה נסגרה ✓</h2>
@@ -409,6 +411,8 @@ async function viewNote() {
       <button class="btn big ${N.sent.mail ? 'done' : ''}" id="shareMail">${N.sent.mail ? '✓ נשלח במייל · לשלוח שוב' : '✉️ לשלוח במייל לחברה'}</button>
       <button class="btn ghost" id="shareGrp">${N.sent.grp ? '✓ ' : ''}עותק לקבוצה "מאור מסמכים"</button>
       <button class="btn ghost" id="view">לראות את ה-PDF</button>
+      ${N.freed ? '' : `<button class="btn ghost" id="fix">✏️ תיקון מחיר</button>`}
+      ${N.fixedAt ? `<p class="muted">המחיר תוקן ${esc(new Date(N.fixedAt).toLocaleDateString('he-IL'))}</p>` : ''}
     </section>`;
   const delBtn = N.status === 'loading' ? `<button class="btn ghost" id="del" style="color:var(--bad)">לבטל את התעודה</button>` : '';
   $('#app').innerHTML = loadCard + extraCard + unloadCard + payCard + doneCard + `<div id="err"></div><button class="btn ghost" id="home">חזרה לרשימה</button>` + delBtn;
@@ -416,7 +420,12 @@ async function viewNote() {
 }
 
 async function readFields() {
-  if (!N || N.status === 'closed') return;
+  if (!N) return;
+  if (N.status === 'closed') {   // only the price can change on a closed note, and only in "תיקון מחיר"
+    if (FIX !== N.id) return;
+    ['km', 'ppk', 'add', 'waitAdd', 'otH'].forEach(k => { const el = document.getElementById(k); if (el) N[k] = el.value.trim(); });
+    return;
+  }
   const v = id => { const el = document.getElementById(id); return el ? el.value : undefined; };
   ['km', 'ppk', 'add', 'waitAdd', 'otH', 'notes', 'cName', 'cPhone'].forEach(k => { if (v(k) !== undefined) N[k] = v(k).trim(); });
   document.querySelectorAll('[data-iw]').forEach(el => { const it = itemsOf(N)[+el.dataset.iw]; if (it) it.what = el.value.trim(); });
@@ -528,6 +537,15 @@ function bindNote() {
   if ($('#shareWa')) $('#shareWa').onclick = () => sendDirect('wa');
   if ($('#shareMail')) $('#shareMail').onclick = () => sendDirect('mail');
   if ($('#view')) $('#view').onclick = viewPdf;
+  if ($('#fix')) $('#fix').onclick = () => { FIX = N.id; viewNote().then(() => $('#km') && $('#km').scrollIntoView({ block: 'center' })); };
+  if ($('#fixCancel')) $('#fixCancel').onclick = async () => { FIX = null; S = (await idb.get('state')) || S; N = S.notes.find(n => n.id === N.id) || N; viewNote(); };
+  if ($('#fixSave')) $('#fixSave').onclick = async () => {
+    await readFields(); FIX = null;
+    N.fixedAt = new Date().toISOString(); N.pdf = null; N.sent = {};   // a new PDF; the old file stays in Drive
+    await save(); toast('המחיר תוקן · מכין PDF חדש', 4000);
+    try { await uploadPdf(N); toast('✓ PDF חדש בדרייב. אפשר לשלוח שוב ללקוח', 4000); } catch (e) { setTimeout(uploadPending, 500); }
+    viewNote();
+  };
   if ($('#del')) $('#del').onclick = async () => {
     if (!confirm('לבטל את תעודה ' + fmtNo(N.no) + '?')) return;
     N.load.photos.concat(docsOf(N), upOf(N)).forEach(id => idb.del('ph:' + id));
@@ -631,7 +649,7 @@ function uploadPdf(n) {
 async function uploadPdf1(n) {
   if (!S.sync || !S.sync.k || !navigator.onLine || n.freed) throw new Error('offline');
   const blob = await makePdf(n);
-  const st = await post('upstart', { k: S.sync.k, id: n.id, no: fmtNo(n.no), company: coName(n.companyId), date: n.date, size: blob.size });
+  const st = await post('upstart', { k: S.sync.k, id: n.id, no: fmtNo(n.no) + (n.fixedAt ? ' מתוקן' : ''), company: coName(n.companyId), date: n.date, size: blob.size });
   const r = await fetch(st.url, { method: 'PUT', headers: { 'Content-Type': 'application/pdf' }, body: blob });
   if (!r.ok) throw new Error('drive ' + r.status);
   const f = await r.json();
